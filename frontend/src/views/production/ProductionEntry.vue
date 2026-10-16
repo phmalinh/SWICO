@@ -544,7 +544,9 @@
                 <h3 class="text-sm font-black text-slate-900">{{ t('productionEntry.myReportsTitle') }}</h3>
               </div>
               <div class="flex items-center gap-2 md:col-span-2">
-              <el-button link type="primary" size="small" @click="loadMyReports">{{ t('productionEntry.refresh') }}</el-button>
+                <el-select v-if="session?.username !== 'operator01'" v-model="operatorFilter" clearable size="small" class="!w-48" :placeholder="t('productionEntry.filterOperator')">
+                  <el-option v-for="operator in reportOperators" :key="operator" :label="operator" :value="operator" />
+                </el-select>
                 <el-popover placement="bottom-end" :width="240" trigger="click">
                   <template #reference>
                     <el-button class="!m-0 px-2.5" title="Tùy chỉnh cột">
@@ -574,6 +576,7 @@
                     </div>
                   </div>
                 </el-popover>
+                <el-button class="!m-0 px-2.5" link type="primary" size="small" @click="loadMyReports">{{ t('productionEntry.refresh') }}</el-button>
               </div>
             </div>
             <div class="my-reports-excel-wrap" v-loading="myReportsLoading">
@@ -680,7 +683,7 @@
               </table>
             </div>
             <div class="flex flex-col gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 md:flex-row md:items-center md:justify-between">
-              <span class="text-sm font-semibold text-slate-500">{{ t('productionEntry.total') }}: {{ myReports.length }}</span>
+              <span class="text-sm font-semibold text-slate-500">{{ t('productionEntry.total') }}: {{ filteredReports.length }}</span>
               <div class="flex items-center gap-3">
                 <span class="text-sm text-slate-500">{{ t('productionEntry.rowsPerPage') }}</span>
                 <el-select v-model="pageSize" size="small" style="width: 96px">
@@ -689,7 +692,7 @@
                 <el-pagination
                   v-model:current-page="currentPage"
                   :page-size="pageSize"
-                  :total="myReports.length"
+                  :total="filteredReports.length"
                   layout="prev, pager, next"
                   background
                 />
@@ -758,6 +761,7 @@ const result = ref(null)
 const currentUser = inject('currentUser', computed(() => ({ name: 'NgÆ°á»i Ä‘Äƒng nháº­p', fullName: 'NgÆ°á»i dÃ¹ng' })))
 const myReports = ref([])
 const myReportsLoading = ref(false)
+const operatorFilter = ref('')
 const selectedReports = ref([])
 const editedReportId = ref(null)
 const currentPage = ref(1)
@@ -788,10 +792,18 @@ const textKeypad = ref({
   queryActive: false,
 })
 
+const reportOperators = computed(() => [...new Set(myReports.value
+  .map(report => String(report.operatorName || report.createdBy || '').trim())
+  .filter(Boolean))].sort((a, b) => a.localeCompare(b)))
+
+const filteredReports = computed(() => operatorFilter.value
+  ? myReports.value.filter(report => String(report.operatorName || report.createdBy || '').trim() === operatorFilter.value)
+  : myReports.value)
+
 const paginatedReports = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value
   const end = start + pageSize.value
-  return myReports.value.slice(start, end)
+  return filteredReports.value.slice(start, end)
 })
 
 const myReportRows = computed(() => paginatedReports.value.flatMap(buildReportTableRows))
@@ -2383,8 +2395,8 @@ watch(() => form.value.lineCode, () => {
   onLineChange()
 })
 
-watch([myReports, pageSize], () => {
-  const maxPage = Math.max(1, Math.ceil(myReports.value.length / pageSize.value))
+watch([myReports, pageSize, operatorFilter], () => {
+  const maxPage = Math.max(1, Math.ceil(filteredReports.value.length / pageSize.value))
   if (currentPage.value > maxPage) currentPage.value = maxPage
 })
 
