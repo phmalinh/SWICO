@@ -4,6 +4,7 @@ import com.swico.swico.dto.ProductionReportLotDto;
 import com.swico.swico.dto.ProductionReportDowntimeDto;
 import com.swico.swico.dto.ProductionReportResponse;
 import com.swico.swico.dto.PivotExportRequest;
+import com.swico.swico.dto.PivotDetailExportRequest;
 import com.swico.swico.repository.ProductProcessRepository;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -20,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,6 +30,93 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ProductionExportServiceTest {
+
+    @Test
+    void exportShouldIncludeConfirmationStatusAndTimeWithoutSignatureOrConfirmerColumns() throws Exception {
+        ProductionExportService service = new ProductionExportService(productProcessRepository, formulaService);
+        LocalDateTime time = LocalDateTime.of(2026, 11, 3, 14, 5, 9);
+        var confirmed = report(List.of(), List.of(), "NORMAL", "leader01", time);
+        var pending = report(List.of(), List.of());
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(service.exportV9(List.of(confirmed, pending))))) {
+            Sheet sheet = workbook.getSheetAt(0);
+            assertEquals(37, sheet.getRow(0).getLastCellNum());
+            for (var cell : sheet.getRow(0)) {
+                assertTrue(!cell.getStringCellValue().contains("簽名"));
+                assertTrue(!cell.getStringCellValue().contains("確認人"));
+                assertTrue(!cell.getStringCellValue().contains("Người xác nhận"));
+            }
+            assertTrue(sheet.getRow(0).getCell(35).getStringCellValue().contains("Trạng thái xác nhận"));
+            assertTrue(sheet.getRow(1).getCell(35).getStringCellValue().startsWith("Đã xác nhận"));
+            assertEquals(time, sheet.getRow(1).getCell(36).getLocalDateTimeCellValue());
+            assertEquals("dd/mm/yyyy hh:mm:ss", sheet.getRow(1).getCell(36).getCellStyle().getDataFormatString());
+            assertTrue(sheet.getRow(2).getCell(35).getStringCellValue().startsWith("Chưa xác nhận"));
+            assertEquals(org.apache.poi.ss.usermodel.CellType.BLANK, sheet.getRow(2).getCell(36).getCellType());
+        }
+    }
+
+    @Test
+    void detailedPivotShouldWriteFlatSevenColumnTableWithDatesAndNumericQuantities() throws Exception {
+        ProductionExportService service = new ProductionExportService(productProcessRepository, formulaService);
+        PivotDetailExportRequest request = new PivotDetailExportRequest("Bao cao cong doan",
+                List.of("Mã hàng", "Mã công đoạn", "Ngày làm việc", "Tổng SL hoàn thành\n(pcs)", "Tổng SL đạt\n(pcs)", "SL lỗi nội bộ\n(pcs)", "SL lỗi bên ngoài\n(pcs)"),
+                List.of(
+                        new PivotDetailExportRequest.DetailRow("1A021578", "080", LocalDate.of(2026, 10, 1), 500, 490, 8, 2),
+                        new PivotDetailExportRequest.DetailRow("1A021578", "100", LocalDate.of(2026, 10, 2), 800, 800, 0, 0)
+                ), null);
+
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(service.exportPivotDetail(request)))) {
+            Sheet sheet = workbook.getSheetAt(0);
+            assertEquals(1, workbook.getNumberOfSheets());
+            assertEquals(7, sheet.getRow(0).getLastCellNum());
+            assertEquals("Mã hàng", sheet.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("SL lỗi bên ngoài\n(pcs)", sheet.getRow(0).getCell(6).getStringCellValue());
+            assertEquals("1A021578", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("080", sheet.getRow(1).getCell(1).getStringCellValue());
+            assertEquals(LocalDate.of(2026, 10, 1), sheet.getRow(1).getCell(2).getLocalDateTimeCellValue().toLocalDate());
+            assertEquals("yyyy-mm-dd", sheet.getRow(1).getCell(2).getCellStyle().getDataFormatString());
+            assertEquals(500.0, sheet.getRow(1).getCell(3).getNumericCellValue());
+            assertEquals(490.0, sheet.getRow(1).getCell(4).getNumericCellValue());
+            assertEquals(8.0, sheet.getRow(1).getCell(5).getNumericCellValue());
+            assertEquals(2.0, sheet.getRow(1).getCell(6).getNumericCellValue());
+            assertEquals(0.0, sheet.getRow(2).getCell(6).getNumericCellValue());
+            assertEquals(0, sheet.getNumMergedRegions());
+            assertEquals(2, sheet.getLastRowNum());
+            assertEquals(1, sheet.getPaneInformation().getHorizontalSplitPosition());
+            var xssf = (org.apache.poi.xssf.usermodel.XSSFSheet) sheet;
+            assertEquals("A1:G3", xssf.getCTWorksheet().getAutoFilter().getRef());
+            assertEquals("1F4E79", ((org.apache.poi.xssf.usermodel.XSSFCellStyle) sheet.getRow(0).getCell(0).getCellStyle()).getFillForegroundXSSFColor().getARGBHex().substring(2));
+            assertTrue(sheet.getRow(2).getCell(0).getCellStyle().getFillPattern() == org.apache.poi.ss.usermodel.FillPatternType.SOLID_FOREGROUND);
+        }
+    }
+
+    @Test
+    void detailedPivotShouldIncludeEmployeeSheetWithNumericPercentagesAndBlankNonElectricAvailability() throws Exception {
+        ProductionExportService service = new ProductionExportService(productProcessRepository, formulaService);
+        var employees = new PivotDetailExportRequest.EmployeeSheet("TOL THÁNG(NHÂN VIÊN)",
+                List.of("Leader", "Operator", "Date", "Efficiency", "A", "P", "Q", "OEE"),
+                List.of(
+                        new PivotDetailExportRequest.EmployeeRow("Leader", "Operator", LocalDate.of(2026, 10, 1),
+                                new BigDecimal("0.8"), new BigDecimal("0.9"), new BigDecimal("0.95"), BigDecimal.ONE, new BigDecimal("0.855")),
+                        new PivotDetailExportRequest.EmployeeRow("Leader", "Manual operator", LocalDate.of(2026, 10, 2),
+                                new BigDecimal("0.8"), null, new BigDecimal("0.95"), BigDecimal.ONE, new BigDecimal("0.95"))));
+        var request = new PivotDetailExportRequest("TOL THÁNG(SẢN PHẨM)",
+                List.of("Part", "Process", "Date", "Input", "Good", "Internal", "External"),
+                List.of(new PivotDetailExportRequest.DetailRow("PN1", "80", LocalDate.of(2026, 10, 1), 100, 100, 0, 0)), employees);
+
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(service.exportPivotDetail(request)))) {
+            assertEquals(2, workbook.getNumberOfSheets());
+            Sheet sheet = workbook.getSheet("TOL THÁNG(NHÂN VIÊN)");
+            assertEquals(8, sheet.getRow(0).getLastCellNum());
+            assertEquals("Leader", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("Operator", sheet.getRow(1).getCell(1).getStringCellValue());
+            assertEquals(LocalDate.of(2026, 10, 1), sheet.getRow(1).getCell(2).getLocalDateTimeCellValue().toLocalDate());
+            assertEquals(0.855, sheet.getRow(1).getCell(7).getNumericCellValue());
+            assertEquals("0.00%", sheet.getRow(1).getCell(7).getCellStyle().getDataFormatString());
+            assertEquals(org.apache.poi.ss.usermodel.CellType.BLANK, sheet.getRow(2).getCell(4).getCellType());
+            assertEquals(0.95, sheet.getRow(2).getCell(7).getNumericCellValue());
+            assertEquals("A1:H3", ((org.apache.poi.xssf.usermodel.XSSFSheet) sheet).getCTWorksheet().getAutoFilter().getRef());
+        }
+    }
 
     @Test
     void exportPivotShouldPreserveTotalsNumericRatesAndGrouping() throws Exception {
@@ -118,7 +207,7 @@ class ProductionExportServiceTest {
             assertEquals(2.0, sheet.getRow(3).getCell(24).getNumericCellValue());
             assertEquals("C", sheet.getRow(3).getCell(25).getStringCellValue());
             assertEquals(22.0, row.getHeightInPoints());
-            assertEquals(28L, sheet.getMergedRegions().stream()
+            assertEquals(29L, sheet.getMergedRegions().stream()
                     .filter(region -> region.getFirstRow() == 1 && region.getLastRow() == 3)
                     .filter(region -> region.getFirstColumn() == region.getLastColumn())
                     .filter(region -> region.getFirstColumn() != 15 && region.getFirstColumn() != 16)
@@ -219,6 +308,11 @@ class ProductionExportServiceTest {
     }
 
     private ProductionReportResponse report(List<ProductionReportLotDto> lots, List<ProductionReportDowntimeDto> downtimes, String employmentStatus) {
+        return report(lots, downtimes, employmentStatus, null, null);
+    }
+
+    private ProductionReportResponse report(List<ProductionReportLotDto> lots, List<ProductionReportDowntimeDto> downtimes,
+            String employmentStatus, String confirmedBy, LocalDateTime confirmedAt) {
         return new ProductionReportResponse(
                 1L,
                 "2026-09-10",
@@ -258,7 +352,9 @@ class ProductionExportServiceTest {
                 LocalDateTime.now(),
                 "operator",
                 lots,
-                downtimes
+                downtimes,
+                confirmedBy,
+                confirmedAt
         );
     }
 }

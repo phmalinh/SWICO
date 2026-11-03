@@ -6,6 +6,7 @@ import com.swico.swico.dto.ProductionCalculationRequest;
 import com.swico.swico.dto.ProductionCalculationResponse;
 import com.swico.swico.dto.ProductionReportResponse;
 import com.swico.swico.dto.PivotExportRequest;
+import com.swico.swico.dto.PivotDetailExportRequest;
 import com.swico.swico.service.AuditLogService;
 import com.swico.swico.service.ProductionExportService;
 import com.swico.swico.service.ProductionReportService;
@@ -76,6 +77,14 @@ public class ProductionReportController {
         return response;
     }
 
+    @PostMapping("/{id}/confirm")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('ROLE_LEADER')")
+    public void confirm(@PathVariable Long id, Authentication authentication) {
+        String username = authentication.getName();
+        reportService.confirmReport(id, username);
+        auditLogService.record("CONFIRM", "DailyProductionReport", id, username, "Xác nhận báo cáo OEE #" + id);
+    }
+
     @GetMapping("/today")
     public List<ProductionReportResponse> today(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate reportDate,
@@ -122,6 +131,14 @@ public class ProductionReportController {
             return java.util.Collections.emptyList();
         }
         return reportService.getMyReports(username, reportDate, lineCode, shiftName, partNumber);
+    }
+
+    @PostMapping("/export-pivot-detail")
+    public ResponseEntity<byte[]> exportPivotDetail(@Valid @RequestBody PivotDetailExportRequest request) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"Pivot_ChiTiet.xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(exportService.exportPivotDetail(request));
     }
 
     @PostMapping("/export-pivot")

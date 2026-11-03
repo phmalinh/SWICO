@@ -49,7 +49,13 @@
       </div>
     </section>
 
-    <div class="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <el-radio-group v-model="powerMode" class="mb-5" :aria-label="t('reports.dashboard.power.label')">
+      <el-radio-button value="electric">{{ t('reports.dashboard.power.electric') }}</el-radio-button>
+      <el-radio-button value="nonElectric">{{ t('reports.dashboard.power.nonElectric') }}</el-radio-button>
+    </el-radio-group>
+    <el-alert v-if="dashboard && !selectedDashboard" :title="t('reports.dashboard.power.unavailable')" type="warning" :closable="false" show-icon class="mb-5" />
+
+    <div v-if="selectedDashboard" class="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <div v-for="stat in summaryStats" :key="stat.label" class="stat-card">
         <div class="flex items-center justify-between">
           <span class="text-xs font-black uppercase tracking-wider text-slate-500">{{ stat.label }}</span>
@@ -108,6 +114,8 @@ use([CanvasRenderer, BarChart, LineChart, GridComponent, TooltipComponent, Legen
 const { t } = useI18n()
 
 const dashboard = ref(null)
+const powerMode = ref('electric')
+const selectedDashboard = computed(() => dashboard.value?.[powerMode.value])
 const loading = ref(false)
 const lines = ref([])
 let refreshTimer = null
@@ -127,14 +135,15 @@ const filters = ref({
 })
 
 const summaryStats = computed(() => {
-  const avgOee = dashboard.value?.averageOee ?? 0
-  const avgQuality = dashboard.value?.averageQuality ?? 0
-  const activeLines = dashboard.value?.activeLines ?? 0
-  const warningCount = dashboard.value?.warningCount ?? 0
+  const avgOee = selectedDashboard.value?.averageOee ?? 0
+  const avgQuality = selectedDashboard.value?.averageQuality ?? 0
+  const activeLines = selectedDashboard.value?.activeLines ?? 0
+  const totalLines = selectedDashboard.value?.lines?.length ?? 0
+  const warningCount = selectedDashboard.value?.warningCount ?? 0
 
   return [
     { label: t('reports.dashboard.stats.avgOee'), value: `${(Number(avgOee) * 100).toFixed(2)}%`, sub: t('reports.dashboard.labels.wholeFactory'), icon: Gauge, iconColor: 'text-sky-500', valueColor: 'text-sky-600' },
-    { label: t('reports.dashboard.stats.activeLines'), value: `${activeLines}/${activeLines}`, sub: t('reports.dashboard.labels.production'), icon: Activity, iconColor: 'text-emerald-500', valueColor: 'text-emerald-600' },
+    { label: t('reports.dashboard.stats.activeLines'), value: `${activeLines}/${totalLines}`, sub: t('reports.dashboard.labels.production'), icon: Activity, iconColor: 'text-emerald-500', valueColor: 'text-emerald-600' },
     { label: t('reports.dashboard.stats.avgQuality'), value: `${(Number(avgQuality) * 100).toFixed(2)}%`, sub: t('reports.dashboard.labels.today'), icon: TrendingUp, iconColor: 'text-indigo-500', valueColor: 'text-indigo-600' },
     { label: t('reports.dashboard.stats.warnings'), value: String(warningCount), sub: t('reports.dashboard.labels.belowTarget'), icon: AlertTriangle, iconColor: 'text-rose-500', valueColor: 'text-rose-600' },
   ]
@@ -143,13 +152,13 @@ const summaryStats = computed(() => {
 const lineChartOption = computed(() => ({
   tooltip: { trigger: 'axis' },
   grid: { left: 46, right: 18, top: 28, bottom: 34 },
-  xAxis: { type: 'category', data: dashboard.value?.lines?.map(l => l.lineCode) ?? [], axisLabel: { fontWeight: 800 } },
+  xAxis: { type: 'category', data: selectedDashboard.value?.lines?.map(l => l.lineCode) ?? [], axisLabel: { fontWeight: 800 } },
   yAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' } },
   series: [{
     name: 'OEE',
     type: 'bar',
     barWidth: 42,
-    data: (dashboard.value?.lines ?? []).map(l => ({
+    data: (selectedDashboard.value?.lines ?? []).map(l => ({
       value: (Number(l.oee || 0) * 100).toFixed(2),
       itemStyle: { color: l.oee >= 0.85 ? '#10b981' : l.oee >= 0.65 ? '#f59e0b' : '#f43f5e', borderRadius: [6, 6, 0, 0] },
     })),
@@ -197,19 +206,20 @@ const loadLines = async () => {
 }
 
 const lineDetails = computed(() =>
-  (dashboard.value?.lines ?? []).map(r => {
+  (selectedDashboard.value?.lines ?? []).map(r => {
+    const isIdle = r.hasProduction === false
     const oeePct = (Number(r.oee || 0) * 100).toFixed(2)
     const isGood = r.oee >= 0.85
     const isWarn = r.oee >= 0.65
     return {
       code: r.lineCode,
       oee: oeePct,
-      oeeColor: isGood ? 'text-emerald-600' : isWarn ? 'text-amber-600' : 'text-rose-600',
-      borderClass: isGood ? 'border-emerald-200' : isWarn ? 'border-amber-200' : 'border-rose-200',
-      tagType: isGood ? 'success' : isWarn ? 'warning' : 'danger',
-      status: isGood ? t('reports.dashboard.sections.lineStatusStable') : isWarn ? t('reports.dashboard.sections.lineStatusWatch') : t('reports.dashboard.sections.lineStatusWarning'),
+      oeeColor: isIdle ? 'text-slate-500' : isGood ? 'text-emerald-600' : isWarn ? 'text-amber-600' : 'text-rose-600',
+      borderClass: isIdle ? 'border-slate-200' : isGood ? 'border-emerald-200' : isWarn ? 'border-amber-200' : 'border-rose-200',
+      tagType: isIdle ? 'info' : isGood ? 'success' : isWarn ? 'warning' : 'danger',
+      status: isIdle ? t('reports.dashboard.sections.lineStatusIdle') : isGood ? t('reports.dashboard.sections.lineStatusStable') : isWarn ? t('reports.dashboard.sections.lineStatusWatch') : t('reports.dashboard.sections.lineStatusWarning'),
       metrics: [
-        { label: t('reports.dashboard.sections.availability'), value: r.availabilityRate == null ? null : (Number(r.availabilityRate) * 100).toFixed(2), barColor: 'bg-sky-500' },
+        ...(powerMode.value === 'electric' ? [{ label: t('reports.dashboard.sections.availability'), value: r.availabilityRate == null ? null : (Number(r.availabilityRate) * 100).toFixed(2), barColor: 'bg-sky-500' }] : []),
         { label: t('reports.dashboard.sections.performance'), value: (Number(r.performanceRate || 0) * 100).toFixed(2), barColor: 'bg-indigo-500' },
         { label: t('reports.dashboard.sections.quality'), value: (Number(r.qualityRate || 0) * 100).toFixed(2), barColor: r.qualityRate < 0.95 ? 'bg-rose-500' : 'bg-emerald-500' },
       ],

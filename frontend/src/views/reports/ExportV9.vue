@@ -156,6 +156,13 @@
                   <span class="font-black" :class="oeeTextClass(line.report.oee)">{{ formatPercent(line.report.oee) }}</span>
                 </td>
                 <td v-if="isColVisible('evaluationLabel') && line.showReport" :rowspan="line.reportRowspan">{{ line.report.evaluationLabel }}</td>
+                <td v-if="isColVisible('confirmationStatus') && line.showReport" :rowspan="line.reportRowspan" class="center-cell">
+                  <ReportConfirmationStatus :report="line.report" :show-time="false" />
+                </td>
+                <td v-if="isColVisible('confirmedAt') && line.showReport" :rowspan="line.reportRowspan" class="center-cell">
+                  <time v-if="line.report.confirmedAt" :datetime="line.report.confirmedAt" class="whitespace-nowrap">{{ formatConfirmationTime(line.report.confirmedAt) }}</time>
+                  <span v-else>-</span>
+                </td>
               </tr>
             </template>
           </tbody>
@@ -181,6 +188,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Download, Search, Upload, Operation } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
+import ReportConfirmationStatus from '@/components/ReportConfirmationStatus.vue'
+import { formatConfirmationTime } from '@/composables/useReportConfirmation'
 import { masterApi, productionApi } from '@/services/api'
 import { useI18n } from '@/i18n'
 
@@ -220,6 +229,8 @@ const columnVisibility = ref({
   rates: true,
   oee: true,
   evaluationLabel: true,
+  confirmationStatus: true,
+  confirmedAt: true,
 })
 
 const checkAll = ref(true)
@@ -259,6 +270,8 @@ const allColumns = computed(() => [
   { key: 'rates', label: t('reports.search.table.rates'), class: 'reason-col1' },
   { key: 'oee', label: t('reports.search.table.oee') },
   { key: 'evaluationLabel', label: t('reports.search.table.evaluationLabel'), class: 'reason-col2' },
+  { key: 'confirmationStatus', label: t('productionEntry.confirmation.status') },
+  { key: 'confirmedAt', label: t('productionEntry.confirmation.dateTime') },
 ])
 
 const visibleColumns = computed(() => allColumns.value.filter(col => columnVisibility.value[col.key] !== false))

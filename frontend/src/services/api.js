@@ -45,7 +45,6 @@ function handleAuthFailure() {
 function isPublicRequest(path, method) {
   if (method === 'GET' && path.startsWith('/master-data/')) return true
   if (method === 'POST' && path === '/master-data/products/import-production-info') return true
-  if (method === 'POST' && path === '/production-reports/import') return true
   return false
 }
 
@@ -108,7 +107,7 @@ async function request(path, options = {}, config = {}) {
         throw new Error(text || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.')
       }
       if (response.status === 403) {
-        throw new Error('Không có quyền thực hiện thao tác này. Hãy đăng nhập bằng tài khoản manager01 hoặc admin.')
+        throw new Error(text || 'Bạn không có quyền thực hiện thao tác này.')
       }
       throw new Error(text || `Request failed with status ${response.status}`)
     }
@@ -199,6 +198,7 @@ export const productionApi = {
   create: payload => request('/production-reports', { method: 'POST', body: JSON.stringify(payload) }, { handleAuthFailure: false }),
   update: (id, payload) => request(`/production-reports/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, { handleAuthFailure: false }),
   deleteReports: ids => request('/production-reports', { method: 'DELETE', body: JSON.stringify(ids) }),
+  confirmReport: id => request(`/production-reports/${id}/confirm`, { method: 'POST' }, KEEP_PAGE_ON_ERROR),
   today: params => request(`/production-reports/today${buildQuery(params)}`, {}, KEEP_PAGE_ON_ERROR),
   search: params => request(`/production-reports${buildQuery(params)}`, {}, KEEP_PAGE_ON_ERROR),
   dashboard: params => request(`/production-reports/dashboard${buildQuery(params)}`, {}, KEEP_PAGE_ON_ERROR),
@@ -207,6 +207,7 @@ export const productionApi = {
   // Đã tối ưu hàm exportV9 dùng chung request()
   exportV9: params => request(`/production-reports/export-v9${buildQuery(params)}`, {}, { responseType: 'blob' }),
   exportPivot: payload => request('/production-reports/export-pivot', { method: 'POST', body: JSON.stringify(payload) }, { responseType: 'blob' }),
+  exportPivotDetail: payload => request('/production-reports/export-pivot-detail', { method: 'POST', body: JSON.stringify(payload) }, { responseType: 'blob' }),
 
   // Đã tối ưu hàm importV9 dùng chung request()
   importV9: async file => {

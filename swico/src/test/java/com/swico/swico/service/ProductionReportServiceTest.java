@@ -8,6 +8,8 @@ import com.swico.swico.repository.ShiftRepository;
 import com.swico.swico.repository.UserRepository;
 import com.swico.swico.entity.Role;
 import com.swico.swico.entity.User;
+import com.swico.swico.entity.Line;
+import com.swico.swico.entity.DailyProductionReport;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.DataFormat;
@@ -22,6 +24,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
@@ -30,6 +33,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -82,6 +87,176 @@ class ProductionReportServiceTest {
 
     @InjectMocks
     private ProductionReportService service;
+
+    @Test
+    void dashboardShouldIncludeAllLinesAndSetIdleLinesToZero() {
+        LocalDate day = LocalDate.of(2026, 11, 3);
+        Line a1 = dashboardLine("A1");
+        Line a2 = dashboardLine("A2");
+        Line a3 = dashboardLine("A3");
+        when(lineRepository.findAll()).thenReturn(List.of(a3, a1, a2));
+        when(reportRepository.findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(day, day))
+                .thenReturn(List.of(dashboardReport(a1, 100, "0.8"), dashboardReport(a3, 0, "0.9")));
+
+        var result = service.getDashboard(day, null, null, null);
+
+        assertEquals(List.of("A1", "A2", "A3"), result.lines().stream().map(line -> line.lineCode()).toList());
+        assertEquals(new BigDecimal("0.8000"), result.lines().get(0).oee());
+        for (var idle : result.lines().subList(1, 3)) {
+            assertEquals(BigDecimal.ZERO, idle.oee());
+            assertFalse(idle.hasProduction());
+        }
+        assertEquals(1L, result.activeLines());
+        assertEquals(0L, result.warningCount());
+        assertEquals(new BigDecimal("0.2667"), result.averageOee());
+    }
+
+    @Test
+    void dashboardWithNoReportsShouldStillReturnAllLinesAtZero() {
+        LocalDate day = LocalDate.of(2026, 11, 3);
+        when(lineRepository.findAll()).thenReturn(List.of(dashboardLine("A1"), dashboardLine("A2")));
+        when(reportRepository.findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(day, day)).thenReturn(List.of());
+
+        var result = service.getDashboard(day, null, null, null);
+
+        assertEquals(2, result.lines().size());
+        assertEquals(0L, result.activeLines());
+        assertEquals(0L, result.warningCount());
+        assertEquals(new BigDecimal("0.0000"), result.averageOee());
+        assertEquals(BigDecimal.ZERO, result.lines().get(0).oee());
+    }
+
+    @Test
+    void dashboardLineFilterShouldIncludeSelectedIdleLineOnly() {
+        LocalDate day = LocalDate.of(2026, 11, 3);
+        Line a1 = dashboardLine("A1");
+        when(lineRepository.findAll()).thenReturn(List.of(a1, dashboardLine("A2")));
+        when(reportRepository.findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(day, day))
+                .thenReturn(List.of(dashboardReport(a1, 100, "0.8")));
+
+        var result = service.getDashboard(day, null, null, "A2");
+
+        assertEquals(1, result.lines().size());
+        assertEquals("A2", result.lines().get(0).lineCode());
+        assertEquals(BigDecimal.ZERO, result.lines().get(0).oee());
+        assertEquals(0L, result.activeLines());
+    }
+
+    @Test
+    void dashboardShouldAveragePerLineOverSelectedRange() {
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        LocalDate to = LocalDate.of(2026, 11, 3);
+        Line a1 = dashboardLine("A1");
+        Line a2 = dashboardLine("A2");
+        when(lineRepository.findAll()).thenReturn(List.of(a1, a2));
+        when(reportRepository.findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(from, to))
+                .thenReturn(List.of(dashboardReport(a1, 100, "0.5"), dashboardReport(a1, 100, "0.9"), dashboardReport(a2, 100, "0.9")));
+
+        var result = service.getDashboard(null, from, to, null);
+
+        assertEquals("2026-11-01 - 2026-11-03", result.reportDate());
+        assertEquals(new BigDecimal("0.7000"), result.lines().get(0).oee());
+        assertEquals(new BigDecimal("0.8000"), result.averageOee());
+        assertEquals(2L, result.activeLines());
+    }
+
+    @Test
+    void dashboardShouldPreserveNonElectricOeeAndExcludeItsAvailability() {
+        LocalDate day = LocalDate.of(2026, 11, 3);
+        Line a1 = dashboardLine("A1");
+        DailyProductionReport report = dashboardReport(a1, 100, "0.5");
+        report.setMachineCode("MP-03");
+        report.setPerformanceRate(new BigDecimal("0.9"));
+        report.setQualityRate(new BigDecimal("0.95"));
+        when(lineRepository.findAll()).thenReturn(List.of(a1, dashboardLine("A2")));
+        when(reportRepository.findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(day, day)).thenReturn(List.of(report));
+        when(formulaService.isNonElectricMachine("MP-03")).thenReturn(true);
+        when(formulaService.nonElectricOee(new BigDecimal("0.9"), new BigDecimal("0.95"))).thenCallRealMethod();
+
+        var result = service.getDashboard(day, null, null, null);
+
+        assertNull(result.lines().get(0).availabilityRate());
+        assertEquals(new BigDecimal("0.8550"), result.lines().get(0).oee());
+        assertEquals(BigDecimal.ZERO, result.lines().get(1).oee());
+        assertEquals(new BigDecimal("0.4275"), result.averageOee());
+    }
+
+    @Test
+    void dashboardShouldSeparateMachineTypesWithinSameLine() {
+        LocalDate day = LocalDate.of(2026, 11, 3);
+        Line a1 = dashboardLine("A1");
+        DailyProductionReport electric = dashboardReport(a1, 100, "0.4");
+        electric.setMachineCode("TC-01");
+        DailyProductionReport manual = dashboardReport(a1, 100, "0.1");
+        manual.setMachineCode("MP-03");
+        manual.setPerformanceRate(new BigDecimal("0.9"));
+        manual.setQualityRate(new BigDecimal("0.95"));
+        when(lineRepository.findAll()).thenReturn(List.of(a1, dashboardLine("A2")));
+        when(reportRepository.findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(day, day))
+                .thenReturn(List.of(electric, manual));
+        when(formulaService.isNonElectricMachine("TC-01")).thenReturn(false);
+        when(formulaService.isNonElectricMachine("MP-03")).thenReturn(true);
+        when(formulaService.nonElectricOee(new BigDecimal("0.9"), new BigDecimal("0.95"))).thenCallRealMethod();
+
+        var result = service.getDashboard(day, null, null, null);
+
+        assertEquals(new BigDecimal("0.4000"), result.electric().lines().get(0).oee());
+        assertEquals(new BigDecimal("0.2000"), result.electric().averageOee());
+        assertEquals(new BigDecimal("1.0000"), result.electric().averageAvailability());
+        assertEquals(1L, result.electric().warningCount());
+        assertEquals(new BigDecimal("0.8550"), result.nonElectric().lines().get(0).oee());
+        assertEquals(new BigDecimal("0.4275"), result.nonElectric().averageOee());
+        assertEquals(new BigDecimal("0.9000"), result.nonElectric().averagePerformance());
+        assertEquals(new BigDecimal("0.9500"), result.nonElectric().averageQuality());
+        assertNull(result.nonElectric().averageAvailability());
+        assertEquals(0L, result.nonElectric().warningCount());
+        for (var group : List.of(result.electric(), result.nonElectric())) {
+            assertEquals(2, group.lines().size());
+            assertEquals(1L, group.activeLines());
+            assertFalse(group.lines().get(1).hasProduction());
+            assertEquals(BigDecimal.ZERO, group.lines().get(1).oee());
+        }
+        assertNull(result.nonElectric().lines().get(1).availabilityRate());
+    }
+
+    @Test
+    void dashboardShouldKeepOtherPowerGroupIdleWhenFilteringLineAndDates() {
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        LocalDate to = LocalDate.of(2026, 11, 3);
+        Line a1 = dashboardLine("A1");
+        Line a2 = dashboardLine("A2");
+        when(lineRepository.findAll()).thenReturn(List.of(a1, a2));
+        when(reportRepository.findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(from, to))
+                .thenReturn(List.of(dashboardReport(a1, 100, "0.9"), dashboardReport(a2, 100, "0.8")));
+
+        var result = service.getDashboard(null, from, to, "A2");
+
+        assertEquals("2026-11-01 - 2026-11-03", result.reportDate());
+        assertEquals(1, result.electric().lines().size());
+        assertEquals("A2", result.electric().lines().get(0).lineCode());
+        assertEquals(new BigDecimal("0.8000"), result.electric().averageOee());
+        assertEquals(0L, result.nonElectric().activeLines());
+        assertEquals(new BigDecimal("0.0000"), result.nonElectric().averageOee());
+        assertFalse(result.nonElectric().lines().get(0).hasProduction());
+        assertNull(result.nonElectric().lines().get(0).availabilityRate());
+    }
+
+    private Line dashboardLine(String code) {
+        Line line = new Line();
+        line.setLineCode(code);
+        return line;
+    }
+
+    private DailyProductionReport dashboardReport(Line line, int input, String oee) {
+        DailyProductionReport report = new DailyProductionReport();
+        report.setLine(line);
+        report.setInputQuantity(input);
+        report.setOee(new BigDecimal(oee));
+        report.setAvailabilityRate(BigDecimal.ONE);
+        report.setPerformanceRate(BigDecimal.ONE);
+        report.setQualityRate(BigDecimal.ONE);
+        return report;
+    }
 
     @Test
     void parseLocalDateShouldHandleExcelDateCells() throws Exception {
@@ -149,6 +324,15 @@ class ProductionReportServiceTest {
         assertEquals(33, result.get("oee"));
         assertEquals(34, result.get("evaluationLabel"));
         assertEquals(7, result.get("employmentStatus"));
+
+        row.createCell(36).setCellValue("Trạng thái xác nhận");
+        row.createCell(37).setCellValue("Người xác nhận");
+        row.createCell(38).setCellValue("Thời điểm xác nhận");
+        Map<String, Integer> confirmationHeaders = (Map<String, Integer>) method.invoke(service, row);
+        assertEquals(36, confirmationHeaders.get("confirmationStatus"));
+        assertEquals(37, confirmationHeaders.get("confirmedBy"));
+        assertEquals(38, confirmationHeaders.get("confirmedAt"));
+        assertEquals(1, confirmationHeaders.get("reportDate"));
 
         Row legacyRow = sheet.createRow(1);
         for (int i = 0; i < headers.length; i++) {

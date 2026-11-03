@@ -31,7 +31,8 @@
         <div class="mt-2 flex flex-col gap-2 md:flex-row md:justify-end">
           <el-button @click="resetFilters">{{ l('reset') }}</el-button>
           <el-button type="primary" :loading="loading" @click="search">{{ l('search') }}</el-button>
-          <el-button type="success" :icon="Download" :loading="exporting" :disabled="loading || !reports.length" @click="exportExcel">{{ l('exportExcel') }}</el-button>
+          <el-button type="success" :icon="Download" :loading="exporting" :disabled="loading || !reports.length" @click="exportExcel('pivot')">{{ l('exportExcel') }}</el-button>
+          <el-button type="success" plain :icon="Download" :loading="exporting" :disabled="loading || !reports.length" @click="exportExcel('detail')">{{ l('exportDetail') }}</el-button>
         </div>
       </el-form>
     </div>
@@ -326,6 +327,42 @@ function buildRateRows(items) {
 const quantityRows = computed(() => buildGroupedRows(reports.value, report => report.partNumber || '-', processLabel))
 const rateRows = computed(() => buildRateRows(reports.value))
 
+const quantityDetailRows = computed(() => {
+  const groups = new Map()
+  for (const report of reports.value) {
+    const partNumber = report.partNumber || '-'
+    const processCode = processLabel(report)
+    const workDate = report.reportDate
+    const key = JSON.stringify([partNumber, processCode, workDate])
+    if (!groups.has(key)) groups.set(key, { partNumber, processCode, workDate, processIds: orderedProcessIds(report), ...makeTotals() })
+    addReport(groups.get(key), report)
+  }
+  return [...groups.values()].sort((left, right) =>
+    left.partNumber.localeCompare(right.partNumber, undefined, { numeric: true })
+    || compareProcessGroups(left, right)
+    || String(left.workDate).localeCompare(String(right.workDate)))
+})
+
+const employeeDetailRows = computed(() => {
+  const groups = new Map()
+  for (const report of reports.value) {
+    const responsibleLeader = leaderLabel(report)
+    const operatorName = operatorLabel(report)
+    const workDate = report.reportDate
+    const key = JSON.stringify([responsibleLeader, operatorName, workDate])
+    if (!groups.has(key)) groups.set(key, { responsibleLeader, operatorName, workDate, totals: makeTotals() })
+    addReport(groups.get(key).totals, report)
+  }
+  return [...groups.values()].map(row => ({
+    responsibleLeader: row.responsibleLeader,
+    operatorName: row.operatorName,
+    workDate: row.workDate,
+    ...averages(row.totals),
+  })).sort((left, right) => left.responsibleLeader.localeCompare(right.responsibleLeader, undefined, { numeric: true })
+    || left.operatorName.localeCompare(right.operatorName, undefined, { numeric: true })
+    || String(left.workDate).localeCompare(String(right.workDate)))
+})
+
 const quantityGrandTotal = computed(() => {
   const totals = makeTotals()
   reports.value.forEach(report => addReport(totals, report))
@@ -352,7 +389,7 @@ function formatPercent(value) {
   return `${Number(percent.toFixed(2))}%`
 }
 
-async function exportExcel() {
+async function exportExcel(format = 'pivot') {
   if (loading.value || exporting.value || !reports.value.length) return
   exporting.value = true
   let url
@@ -365,7 +402,22 @@ async function exportExcel() {
       total,
       values: keys.map(key => (!total && row.showValues === false) || row[key] == null ? null : Number(row[key])),
     })
-    const blob = await productionApi.exportPivot({
+    const detail = format === 'detail'
+    const blob = detail ? await productionApi.exportPivotDetail({
+      sheetName: l('detailSheet'),
+      headers: ['detailPartNumber', 'detailProcessCode', 'detailWorkDate', 'detailCompleted', 'detailGood', 'detailInternalDefect', 'detailExternalDefect'].map(key => l(key)),
+      rows: quantityDetailRows.value.map(row => ({
+        partNumber: row.partNumber,
+        processCode: row.processCode,
+        workDate: row.workDate,
+        ...Object.fromEntries(quantityKeys.map(key => [key, row[key]])),
+      })),
+      employees: {
+        sheetName: l('detailEmployeeSheet'),
+        headers: ['detailLeader', 'operatorName', 'detailWorkDate', 'avgProductionEfficiency', 'avgAvailabilityRate', 'avgPerformanceRate', 'avgQualityRate', 'avgOee'].map(key => l(key)),
+        rows: employeeDetailRows.value,
+      },
+    }) : await productionApi.exportPivot({
       quantity: {
         name: 'TOL THÁNG(SẢN PHẨM)',
         headers: ['rowLabels', 'completedQuantity', 'goodQuantity', 'internalDefectQuantity', 'externalDefectQuantity'].map(key => l(key)),
@@ -380,7 +432,7 @@ async function exportExcel() {
     url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'Pivot.xlsx'
+    link.download = detail ? 'Pivot_ChiTiet.xlsx' : 'Pivot.xlsx'
     document.body.appendChild(link)
     link.click()
     link.remove()

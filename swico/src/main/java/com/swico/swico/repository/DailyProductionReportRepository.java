@@ -9,6 +9,14 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface DailyProductionReportRepository extends JpaRepository<DailyProductionReport, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from DailyProductionReport r where r.id = :id")
+    java.util.Optional<DailyProductionReport> findForUpdate(@Param("id") Long id);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from DailyProductionReport r where r.id in :ids order by r.id")
+    List<DailyProductionReport> findAllForUpdate(@Param("ids") List<Long> ids);
+
     boolean existsByLineId(Long lineId);
     boolean existsByShiftId(Long shiftId);
     boolean existsByProductId(Long productId);

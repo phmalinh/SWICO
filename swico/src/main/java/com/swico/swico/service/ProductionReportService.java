@@ -94,6 +94,11 @@ public class ProductionReportService {
     }
 
     private ProductionReportResponse createReport(ProductionCalculationRequest request, String createdBy, LocalDateTime importedCreatedAt) {
+        return createReport(request, createdBy, importedCreatedAt, null, null);
+    }
+
+    private ProductionReportResponse createReport(ProductionCalculationRequest request, String createdBy,
+            LocalDateTime importedCreatedAt, String confirmedBy, LocalDateTime confirmedAt) {
         ProductionCalculationRequest effectiveRequest = withEffectiveCycleTime(request);
         Shift shift = getOrCreateShift(effectiveRequest);
         final Integer effectiveShiftMinutes = shift.getStandardTimeMinutes();
@@ -123,6 +128,8 @@ public class ProductionReportService {
         entity.setEmploymentStatus(normalizeEmploymentStatus(effectiveRequest.employmentStatus()));
         entity.setCreatedBy(createdBy);
         entity.setCreatedAt(importedCreatedAt);
+        entity.setConfirmedBy(confirmedBy);
+        entity.setConfirmedAt(confirmedAt);
         entity.setDowntimeReason(effectiveRequest.downtimeReason());
 
         ProductionCalculationResponse calculated = formulaService.calculate(effectiveRequest, effectiveShiftMinutes);
@@ -433,10 +440,10 @@ public class ProductionReportService {
 
     @Transactional
     public ProductionReportResponse updateReport(Long id, ProductionCalculationRequest request, String username) {
-        ProductionCalculationRequest effectiveRequest = withEffectiveCycleTime(request);
-        DailyProductionReport entity = reportRepository.findById(id)
+        DailyProductionReport entity = reportRepository.findForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Report not found: " + id));
         assertCanModifyReport(entity, username);
+        ProductionCalculationRequest effectiveRequest = withEffectiveCycleTime(request);
 
         Shift shift = getOrCreateShift(effectiveRequest);
         final Integer effectiveShiftMinutes = shift.getStandardTimeMinutes();
@@ -478,7 +485,7 @@ public class ProductionReportService {
     @Transactional
     public void deleteReportsByIds(java.util.List<Long> ids, String username) {
         if (ids == null || ids.isEmpty()) return;
-        List<DailyProductionReport> reports = reportRepository.findAllById(ids);
+        List<DailyProductionReport> reports = reportRepository.findAllForUpdate(ids);
         if (reports.size() != ids.size()) {
             throw new IllegalArgumentException("Some reports were not found.");
         }
@@ -488,6 +495,26 @@ public class ProductionReportService {
             reportLotRepository.deleteByReportId(id);
         });
         reportRepository.deleteAllById(ids);
+    }
+
+    @Transactional
+    public void confirmReport(Long id, String username) {
+        User leader = username == null ? null : userRepository.findByUsername(username).orElse(null);
+        if (leader == null || !leader.isActive() || leader.getRole() != Role.ROLE_LEADER) {
+            throw new AccessDeniedException("Chỉ cán bộ phụ trách có quyền xác nhận báo cáo.");
+        }
+        DailyProductionReport report = reportRepository.findForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("Report not found: " + id));
+        String responsible = normalizePersonText(report.getResponsibleLeader());
+        if (responsible.isBlank() || !(responsible.equals(normalizePersonText(leader.getUsername()))
+                || responsible.equals(normalizePersonText(leader.getFullName())))) {
+            throw new AccessDeniedException("Bạn không phải cán bộ phụ trách của báo cáo này.");
+        }
+        if (report.getConfirmedAt() == null) {
+            report.setConfirmedBy(leader.getUsername());
+            report.setConfirmedAt(AppClock.now());
+            reportRepository.save(report);
+        }
     }
 
     @Transactional
@@ -582,10 +609,13 @@ public class ProductionReportService {
                     importedDowntimeRows
                 );
 
+                LocalDateTime confirmedAt = resolveImportedConfirmation(row, headerIndex, request.responsibleLeader(), createdBy);
                 ProductionReportResponse imported = createReport(
                         request,
                         resolveImportedCreatedBy(importedOperatorName, createdBy),
-                        parseImportedCreatedAt(row, headerIndex)
+                        parseImportedCreatedAt(row, headerIndex),
+                        confirmedAt == null ? null : createdBy,
+                        confirmedAt
                 );
                 importedReports.add(imported);
                 rowIndex = blockLastRow;
@@ -776,6 +806,15 @@ public class ProductionReportService {
     }
 
     private String mapHeaderKey(String header) {
+        if (header.contains("confirmed at") || header.contains("thoi diem xac nhan") || header.contains("thoi điem xac nhan") || header.contains("ngay gio xac nhan") || header.contains("確認時間")) {
+            return "confirmedAt";
+        }
+        if (header.contains("confirmed by") || header.contains("nguoi xac nhan") || header.contains("確認人")) {
+            return "confirmedBy";
+        }
+        if (header.contains("confirmation status") || header.contains("trang thai xac nhan") || header.contains("確認狀態")) {
+            return "confirmationStatus";
+        }
         if (header.contains("gio nhap") || header.contains("thoi gian nhap") || header.contains("輸入時間")
                 || header.contains("输入时间") || header.contains("entry time") || header.contains("input time")
                 || header.contains("created at") || header.contains("created time")) {
@@ -1245,6 +1284,8 @@ public class ProductionReportService {
                 DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"),
                 DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
                 DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
+                DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"),
+                DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"),
                 DateTimeFormatter.ofPattern("M/d/yyyy H:mm:ss"),
                 DateTimeFormatter.ofPattern("M/d/yyyy H:mm")
         )) {
@@ -1256,6 +1297,38 @@ public class ProductionReportService {
 
         LocalDate date = parseLocalDate(cell);
         return date != null ? date.atStartOfDay() : null;
+    }
+
+    private LocalDateTime resolveImportedConfirmation(Row row, Map<String, Integer> headers, String responsibleLeader, String importer) {
+        String status = normalizePersonText(parseString(getCell(row, headers.getOrDefault("confirmationStatus", -1))));
+        String confirmedBy = parseString(getCell(row, headers.getOrDefault("confirmedBy", -1)));
+        Cell timeCell = getCell(row, headers.getOrDefault("confirmedAt", -1));
+        String timeText = parseString(timeCell);
+        boolean hasMetadata = (confirmedBy != null && !confirmedBy.isBlank()) || (timeText != null && !timeText.isBlank());
+        boolean pending = status.startsWith("chua xac nhan") || status.startsWith("未確認") || status.equals("pending") || status.equals("false") || status.equals("0");
+        boolean confirmed = status.startsWith("da xac nhan") || status.startsWith("đa xac nhan") || status.startsWith("已確認") || status.equals("confirmed") || status.equals("true") || status.equals("1");
+        if (!status.isBlank() && !pending && !confirmed) {
+            throw new IllegalArgumentException("Trạng thái xác nhận không hợp lệ tại dòng " + (row.getRowNum() + 1));
+        }
+        if (pending && hasMetadata) {
+            throw new IllegalArgumentException("Báo cáo chưa xác nhận không được có người hoặc thời điểm xác nhận.");
+        }
+        if (!confirmed && !hasMetadata) return null;
+
+        User leader = importer == null ? null : userRepository.findByUsername(importer).orElse(null);
+        String responsible = normalizePersonText(responsibleLeader);
+        if (leader == null || !leader.isActive() || leader.getRole() != Role.ROLE_LEADER || responsible.isBlank()
+                || !(responsible.equals(normalizePersonText(leader.getUsername())) || responsible.equals(normalizePersonText(leader.getFullName())))) {
+            throw new AccessDeniedException("Chỉ cán bộ phụ trách ROLE_LEADER được import báo cáo đã xác nhận.");
+        }
+        if (confirmedBy != null && !confirmedBy.isBlank() && !confirmedBy.trim().equals(leader.getUsername())) {
+            throw new AccessDeniedException("Không thể import xác nhận thay cho tài khoản khác.");
+        }
+        LocalDateTime confirmedAt = timeText == null || timeText.isBlank() ? AppClock.now() : parseLocalDateTime(timeCell);
+        if (confirmedAt == null || confirmedAt.isAfter(AppClock.now())) {
+            throw new IllegalArgumentException("Thời điểm xác nhận không hợp lệ hoặc ở tương lai.");
+        }
+        return confirmedAt;
     }
 
     private LocalDateTime parseImportedCreatedAt(Row row, Map<String, Integer> headerIndex) {
@@ -1516,37 +1589,68 @@ public class ProductionReportService {
                         ? formulaService.nonElectricOee(report.getPerformanceRate(), report.getQualityRate()) : report.getOee();
         java.util.function.Function<DailyProductionReport, BigDecimal> effectiveA = report ->
                 Boolean.TRUE.equals(nonElectricByCode.get(report.getMachineCode())) ? null : report.getAvailabilityRate();
-        BigDecimal avgOee = average(reports.stream().map(effectiveOee).toList());
         BigDecimal avgA = average(reports.stream().map(effectiveA).toList());
         BigDecimal avgP = average(reports.stream().map(DailyProductionReport::getPerformanceRate).toList());
         BigDecimal avgQ = average(reports.stream().map(DailyProductionReport::getQualityRate).toList());
 
-        List<LineDashboardResponse> lineCards = reports.stream()
-                .collect(java.util.stream.Collectors.groupingBy(r -> r.getLine() != null ? r.getLine().getLineCode() : "N/A"))
-                .entrySet().stream()
-                .sorted(java.util.Map.Entry.comparingByKey())
+        Map<String, List<DailyProductionReport>> reportsByLine = new java.util.TreeMap<>();
+        for (Line line : lineRepository.findAll()) {
+            if (lineCode == null || lineCode.isBlank() || lineCode.equals(line.getLineCode())) {
+                reportsByLine.put(line.getLineCode(), new ArrayList<>());
+            }
+        }
+        reports.stream().filter(report -> report.getLine() != null).forEach(report ->
+                reportsByLine.computeIfAbsent(report.getLine().getLineCode(), key -> new ArrayList<>()).add(report));
+
+        PowerDashboardResponse overall = dashboardGroup(reportsByLine, report -> true, effectiveOee, effectiveA, false);
+        PowerDashboardResponse electric = dashboardGroup(reportsByLine,
+                report -> !Boolean.TRUE.equals(nonElectricByCode.get(report.getMachineCode())), effectiveOee, effectiveA, false);
+        PowerDashboardResponse nonElectric = dashboardGroup(reportsByLine,
+                report -> Boolean.TRUE.equals(nonElectricByCode.get(report.getMachineCode())), effectiveOee, effectiveA, true);
+
+        return new DashboardSummaryResponse(
+                effectiveFrom.equals(effectiveTo) ? effectiveFrom.toString() : effectiveFrom + " - " + effectiveTo,
+                overall.averageOee(), avgA, avgP, avgQ, overall.activeLines(), overall.warningCount(), overall.lines(),
+                electric, nonElectric);
+    }
+
+    private PowerDashboardResponse dashboardGroup(
+            Map<String, List<DailyProductionReport>> reportsByLine,
+            java.util.function.Predicate<DailyProductionReport> includes,
+            java.util.function.Function<DailyProductionReport, BigDecimal> effectiveOee,
+            java.util.function.Function<DailyProductionReport, BigDecimal> effectiveA,
+            boolean nonElectric) {
+        List<DailyProductionReport> reports = reportsByLine.values().stream().flatMap(List::stream).filter(includes).toList();
+        List<LineDashboardResponse> lineCards = reportsByLine.entrySet().stream()
                 .map(entry -> {
-                    List<DailyProductionReport> lineReports = entry.getValue();
+                    List<DailyProductionReport> lineReports = entry.getValue().stream().filter(includes).toList();
+                    boolean hasProduction = lineReports.stream().anyMatch(report ->
+                            report.getInputQuantity() != null && report.getInputQuantity() > 0);
+                    if (!hasProduction) {
+                        return new LineDashboardResponse(entry.getKey(), BigDecimal.ZERO, nonElectric ? null : BigDecimal.ZERO,
+                                BigDecimal.ZERO, BigDecimal.ZERO, "Không gia công", false);
+                    }
                     BigDecimal oee = average(lineReports.stream().map(effectiveOee).toList());
                     BigDecimal av = average(lineReports.stream().map(effectiveA).toList());
                     BigDecimal pr = average(lineReports.stream().map(DailyProductionReport::getPerformanceRate).toList());
                     BigDecimal qr = average(lineReports.stream().map(DailyProductionReport::getQualityRate).toList());
-                    return new LineDashboardResponse(entry.getKey(), oee, av, pr, qr, status(oee));
+                    return new LineDashboardResponse(entry.getKey(), oee, av, pr, qr, status(oee), true);
                 })
                 .toList();
 
-        long warningCount = reports.stream()
-                .map(effectiveOee)
+        BigDecimal avgOee = lineCards.isEmpty() ? BigDecimal.ZERO : average(lineCards.stream().map(LineDashboardResponse::oee).toList());
+        long activeLines = lineCards.stream().filter(LineDashboardResponse::hasProduction).count();
+        long warningCount = lineCards.stream().filter(LineDashboardResponse::hasProduction)
+                .map(LineDashboardResponse::oee)
                 .filter(o -> o != null && o.compareTo(new BigDecimal("0.65")) < 0)
                 .count();
 
-        return new DashboardSummaryResponse(
-                effectiveFrom.equals(effectiveTo) ? effectiveFrom.toString() : effectiveFrom + " - " + effectiveTo,
+        return new PowerDashboardResponse(
                 avgOee,
-                avgA,
-                avgP,
-                avgQ,
-                (long) lineCards.size(),
+                average(reports.stream().map(effectiveA).toList()),
+                average(reports.stream().map(DailyProductionReport::getPerformanceRate).toList()),
+                average(reports.stream().map(DailyProductionReport::getQualityRate).toList()),
+                activeLines,
                 warningCount,
                 lineCards
         );
@@ -1661,7 +1765,9 @@ public class ProductionReportService {
                 report.getUpdatedAt(),
                 report.getCreatedBy(),
                 reportLots(report),
-                reportDowntimes(report)
+                reportDowntimes(report),
+                report.getConfirmedBy(),
+                report.getConfirmedAt()
         );
     }
 
@@ -1741,6 +1847,9 @@ public class ProductionReportService {
 
     private void assertCanModifyReport(DailyProductionReport report, String username) {
         User currentUser = username == null ? null : userRepository.findByUsername(username).orElse(null);
+        if (report.getConfirmedAt() != null && (currentUser == null || currentUser.getRole() != Role.ROLE_ADMIN)) {
+            throw new AccessDeniedException("Báo cáo đã được cán bộ phụ trách xác nhận và khóa.");
+        }
         if (!canModifyReport(report, currentUser, username)) {
             throw new AccessDeniedException("Bạn không có quyền sửa hoặc xóa báo cáo này.");
         }
@@ -1765,6 +1874,9 @@ public class ProductionReportService {
         }
         if (currentUser.getRole() == Role.ROLE_ADMIN) {
             return true;
+        }
+        if (report.getConfirmedAt() != null) {
+            return false;
         }
         if (currentUser.getRole() == Role.ROLE_LEADER || currentUser.getRole() == Role.ROLE_MANAGER) {
             return (isOwnReport(report, currentUser.getUsername()) || leaderMatchesReport(report, currentUser))

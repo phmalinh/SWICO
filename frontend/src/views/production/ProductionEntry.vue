@@ -581,6 +581,7 @@
                 <thead>
                   <tr>
                     <th class="select-col"></th>
+                    <th>{{ t('productionEntry.confirmation.title') }}</th>
                     <th v-if="isColVisible('reportDate')">{{ t('productionEntry.table.reportDate') }}</th>
                     <th v-if="isColVisible('lineCode')">{{ t('productionEntry.table.lineCode') }}</th>
                     <th v-if="isColVisible('shiftName')" class="reason-col2">{{ t('productionEntry.table.shiftName') }}</th>
@@ -616,7 +617,7 @@
                 </thead>
                 <tbody>
                   <tr v-if="!myReportRows.length">
-                    <td class="empty-cell" colspan="31">-</td>
+                    <td class="empty-cell" :colspan="currentVisibleColCount">-</td>
                   </tr>
                   <template v-for="line in myReportRows" :key="line.key">
                     <tr :class="{ 'selected-row': isReportSelectedForTable(line.report.id), 'locked-row': !canModifyReport(line.report) }" @click="handleRowClick(line.report)">
@@ -629,6 +630,13 @@
                           @change="toggleMyReportSelection(line.report, $event.target.checked)"
                         />
                       </td>
+                      <td v-if="line.showReport" :rowspan="line.reportRowspan" class="center-cell" @click.stop>
+                        <ReportConfirmationStatus v-if="line.report.confirmedAt" :report="line.report" />
+                        <el-button v-else-if="canConfirmReport(line.report)" type="success" size="small" :loading="confirmingReportId === line.report.id" :disabled="confirmingReportId !== null" @click="confirmReport(line.report)">
+                          <Check class="mr-1 h-4 w-4" />{{ t('productionEntry.confirmation.confirm') }}
+                        </el-button>
+                        <ReportConfirmationStatus v-else :report="line.report" />
+                      </td>
                       <td v-if="line.showReport && isColVisible('reportDate')" :rowspan="line.reportRowspan" class="center-cell">{{ line.report.reportDate }}</td>
                       <td v-if="line.showReport && isColVisible('lineCode')" :rowspan="line.reportRowspan" class="center-cell">{{ line.report.lineCode }}</td>
                       <td v-if="line.showReport && isColVisible('shiftName')" :rowspan="line.reportRowspan">{{ line.report.shiftName }}</td>
@@ -640,6 +648,7 @@
                       <td v-if="line.showReport && isColVisible('operatorName')" :rowspan="line.reportRowspan">{{ line.report.operatorName || line.report.createdBy || '-' }}</td>
                       <td v-if="line.showReport && isColVisible('employmentStatus')" :rowspan="line.reportRowspan">{{ employmentStatusLabel(line.report.employmentStatus) }}</td>
                       <td v-if="line.showReport && isColVisible('responsibleLeader')" :rowspan="line.reportRowspan">{{ line.report.responsibleLeader || '-' }}</td>
+
                       
                       <!-- Nhóm Thời gian dừng máy (Không có rowspan) -->
                       <td v-if="isColVisible('downtimeReason')" class="text-cell reason-col">{{ line.downtime.reason }}</td>
@@ -737,11 +746,12 @@
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { Operation } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { Minus, Plus, RotateCcw, Save, Trash2 } from 'lucide-vue-next'
+import { Check, Minus, Plus, RotateCcw, Save, Trash2 } from 'lucide-vue-next'
 import { masterApi, productionApi } from '@/services/api'
 import { getSession } from '@/services/auth'
 import { formatPercent, getOeeColor } from '@/composables/useOee'
 import { useI18n } from '@/i18n'
+import ReportConfirmationStatus from '@/components/ReportConfirmationStatus.vue'
 
 const { t } = useI18n()
 
@@ -760,6 +770,7 @@ const myReports = ref([])
 const myReportsLoading = ref(false)
 const selectedReports = ref([])
 const editedReportId = ref(null)
+const confirmingReportId = ref(null)
 const currentPage = ref(1)
 const pageSize = ref(5)
 const pageSizeOptions = [5, 20, 50, 100]
@@ -962,10 +973,10 @@ const allColumns = computed(() => [
 
 const isColVisible = (key) => columnVisibility.value[key] !== false
 
-// Tự động tính colspan cho ô trống (1 cột checkbox + các cột đang visible)
+// Include the selection and confirmation columns, which are always visible.
 const currentVisibleColCount = computed(() => {
   const visibleCount = Object.values(columnVisibility.value).filter(Boolean).length
-  return visibleCount + 1 // +1 cho cột checkbox chọn dòng
+  return visibleCount + 2
 })
 
 const handleCheckAllChange = (val) => {
@@ -1625,6 +1636,9 @@ async function loadMyReports(params = {}) {
   myReportsLoading.value = true
   try {
     myReports.value = await productionApi.myReports(params)
+    selectedReports.value = selectedReports.value
+      .map(selected => myReports.value.find(report => report.id === selected.id))
+      .filter(report => report && canModifyReport(report))
   } catch (error) {
     console.warn('Failed to load operator reports', error)
     myReports.value = []
@@ -1668,11 +1682,35 @@ function canModifyReport(report) {
   const username = session.value.username
   const fullName = session.value.fullName
   if (role === 'ROLE_ADMIN') return true
-  if (!report || !username) return false
+  if (!report || !username || report.confirmedAt) return false
   if (role === 'ROLE_LEADER' || role === 'ROLE_MANAGER') {
     return (samePerson(report.createdBy, username) || leaderMatchesReport(report, username, fullName)) && withinCreatedDays(report, 3)
   }
   return samePerson(report.createdBy, username) && withinCreatedDays(report, 1)
+}
+
+function canConfirmReport(report) {
+  if (!report || report.confirmedAt || session.value.role !== 'ROLE_LEADER') return false
+  const responsible = normalizePersonText(report.responsibleLeader)
+  return Boolean(responsible && (responsible === normalizePersonText(session.value.username)
+    || responsible === normalizePersonText(session.value.fullName)))
+}
+
+async function confirmReport(report) {
+  if (!canConfirmReport(report) || confirmingReportId.value !== null) return
+  if (!window.confirm(t('productionEntry.confirmation.prompt'))) return
+  confirmingReportId.value = report.id
+  try {
+    await productionApi.confirmReport(report.id)
+    if (editedReportId.value === report.id) resetForm()
+    selectedReports.value = selectedReports.value.filter(item => item.id !== report.id)
+    await loadMyReports()
+    ElMessage.success(t('productionEntry.confirmation.success'))
+  } catch (error) {
+    ElMessage.error(`${t('productionEntry.confirmation.failed')}: ${error.message}`)
+  } finally {
+    confirmingReportId.value = null
+  }
 }
 
 function leaderMatchesReport(report, username, fullName) {
@@ -1774,6 +1812,7 @@ async function editSelectedReport() {
     return
   }
   const report = selectedReports.value[0]
+  if (!canModifyReport(report)) return
   populateFormForEdit(report)
   editedReportId.value = report.id
   ElMessage.info(t('productionEntry.messages.selectedForEdit'))

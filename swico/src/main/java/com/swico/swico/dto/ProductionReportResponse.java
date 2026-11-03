@@ -43,5 +43,7 @@ public record ProductionReportResponse(
         LocalDateTime updatedAt,
         String createdBy,
         List<ProductionReportLotDto> lots,
-        List<ProductionReportDowntimeDto> downtimes
+        List<ProductionReportDowntimeDto> downtimes,
+        String confirmedBy,
+        LocalDateTime confirmedAt
 ) {}
