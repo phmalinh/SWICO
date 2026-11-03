@@ -25,7 +25,6 @@ import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellReference;
-import org.apache.poi.ss.util.RegionUtil;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 
@@ -248,6 +247,8 @@ public class ProductionExportService {
             }
 
             int rowIndex = 1;
+            Map<Long, String> processNames = exportProcessNames(reports);
+            Map<String, Boolean> nonElectricMachines = new java.util.HashMap<>();
             for (ProductionReportResponse report : reports) {
                 List<ProductionReportDowntimeDto> downtimes = effectiveDowntimes(report);
                 List<ProductionReportLotDto> lots = effectiveLots(report);
@@ -272,7 +273,7 @@ public class ProductionExportService {
                 setValue(row.createCell(8), report.responsibleLeader(), textStyle);
                 setValue(row.createCell(9), report.partNumber(), textStyle);
                 setValue(row.createCell(10), report.partName(), textStyle);
-                setValue(row.createCell(11), formatProcesses(report.processIds()), wrappedTextStyle);
+                setValue(row.createCell(11), formatProcesses(report.processIds(), processNames), wrappedTextStyle);
                 setValue(row.createCell(12), report.cycleTimeSeconds(), decimalStyle);
                 setValue(row.createCell(13), report.totalOperatingMinutes(), intStyle);
                 setValue(row.createCell(14), report.downtimeMinutes(), intStyle);
@@ -285,7 +286,8 @@ public class ProductionExportService {
                 if (report.responsibility() == null
                         || report.deductionPercent() == null
                         || report.productionEfficiency() == null
-                        || report.availabilityRate() == null) {
+                        || (report.availabilityRate() == null
+                        && !nonElectricMachines.computeIfAbsent(report.machineCode(), formulaService::isNonElectricMachine))) {
                     fallback = calculateFallback(report);
                 }
                 setValue(row.createCell(26), firstNonNull(report.responsibility(), fallback != null ? fallback.responsibility() : null), percentStyle);
@@ -304,9 +306,7 @@ public class ProductionExportService {
                 mergeReportRows(sheet, firstRowIndex, rowIndex - 1, headers.length);
             }
 
-            for (int i = 0; i < headers.length; i++) {
-                sheet.autoSizeColumn(i);
-            }
+            setReportColumnWidths(sheet);
 
             workbook.write(out);
             return out.toByteArray();
@@ -377,7 +377,8 @@ public class ProductionExportService {
     private void mergeLotRows(Sheet sheet, int firstRowIndex, int lastRowIndex) {
         for (int col = 20; col <= 25; col++) {
             CellRangeAddress region = new CellRangeAddress(firstRowIndex, lastRowIndex, col, col);
-            sheet.addMergedRegion(region);
+            // Export rows and columns are generated in disjoint blocks.
+            sheet.addMergedRegionUnsafe(region);
             applyBlackBorders(region, sheet);
         }
     }
@@ -417,20 +418,24 @@ public class ProductionExportService {
                 continue;
             }
             CellRangeAddress region = new CellRangeAddress(firstRowIndex, lastRowIndex, col, col);
-            sheet.addMergedRegion(region);
+            sheet.addMergedRegionUnsafe(region);
             applyBlackBorders(region, sheet);
         }
     }
 
     private void applyBlackBorders(CellRangeAddress region, Sheet sheet) {
-        RegionUtil.setBorderTop(BorderStyle.THIN, region, sheet);
-        RegionUtil.setBorderBottom(BorderStyle.THIN, region, sheet);
-        RegionUtil.setBorderLeft(BorderStyle.THIN, region, sheet);
-        RegionUtil.setBorderRight(BorderStyle.THIN, region, sheet);
-        RegionUtil.setTopBorderColor(IndexedColors.BLACK.getIndex(), region, sheet);
-        RegionUtil.setBottomBorderColor(IndexedColors.BLACK.getIndex(), region, sheet);
-        RegionUtil.setLeftBorderColor(IndexedColors.BLACK.getIndex(), region, sheet);
-        RegionUtil.setRightBorderColor(IndexedColors.BLACK.getIndex(), region, sheet);
+        CellStyle style = sheet.getRow(region.getFirstRow()).getCell(region.getFirstColumn()).getCellStyle();
+        for (int row = region.getFirstRow(); row <= region.getLastRow(); row++) {
+            sheet.getRow(row).getCell(region.getFirstColumn(), Row.MissingCellPolicy.CREATE_NULL_AS_BLANK).setCellStyle(style);
+        }
+    }
+
+    private void setReportColumnWidths(Sheet sheet) {
+        int[] widths = {12, 14, 10, 32, 16, 22, 28, 22, 28, 22, 40, 22, 14, 16, 16,
+                60, 16, 16, 18, 16, 16, 16, 16, 16, 16, 22, 18, 16, 18, 22, 16, 16, 16, 16, 28, 28, 26};
+        for (int col = 0; col < widths.length; col++) {
+            sheet.setColumnWidth(col, widths[col] * 256);
+        }
     }
 
     private String lotNoText(ProductionReportLotDto lot) {
@@ -487,17 +492,18 @@ public class ProductionExportService {
         return "TRAINEE".equals(value) ? "Học việc" : "Làm bình thường";
     }
 
-    private String formatProcesses(List<Long> processIds) {
+    private Map<Long, String> exportProcessNames(List<ProductionReportResponse> reports) {
+        List<Long> ids = reports.stream().filter(report -> report.processIds() != null)
+                .flatMap(report -> report.processIds().stream()).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        return productProcessRepository.findAllById(ids).stream()
+                .collect(java.util.stream.Collectors.toMap(ProductProcess::getId, this::exportProcessCode, (first, second) -> first));
+    }
+
+    private String formatProcesses(List<Long> processIds, Map<Long, String> processNameById) {
         if (processIds == null || processIds.isEmpty()) {
             return null;
         }
-        List<ProductProcess> processes = productProcessRepository.findAllById(processIds);
-        Map<Long, String> processNameById = processes.stream()
-                .collect(java.util.stream.Collectors.toMap(
-                        ProductProcess::getId,
-                        this::exportProcessCode,
-                        (existing, replacement) -> existing
-                ));
         return processIds.stream()
                 .map(processNameById::get)
                 .filter(value -> value != null && !value.isBlank())

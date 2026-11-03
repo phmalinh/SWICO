@@ -7,6 +7,7 @@ import java.util.List;
 
 public interface DailyProductionReportLotRepository extends JpaRepository<DailyProductionReportLot, Long> {
     List<DailyProductionReportLot> findByReportIdOrderByIdAsc(Long reportId);
+    List<DailyProductionReportLot> findByReportIdInOrderByIdAsc(List<Long> reportIds);
 
     void deleteByReportId(Long reportId);
 }

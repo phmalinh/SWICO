@@ -38,6 +38,9 @@ public interface DailyProductionReportRepository extends JpaRepository<DailyProd
 
     List<DailyProductionReport> findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(LocalDate from, LocalDate to);
 
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"line", "shift", "product"})
+    List<DailyProductionReport> findWithDetailsByReportDateBetweenOrderByReportDateDescCreatedAtDesc(LocalDate from, LocalDate to);
+
     List<DailyProductionReport> findByReportDateAndLine_LineCodeOrderByCreatedAtDesc(LocalDate reportDate, String lineCode);
 
     List<DailyProductionReport> findByCreatedByOrderByCreatedAtDesc(String createdBy);

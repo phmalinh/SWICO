@@ -7,6 +7,7 @@ import java.util.List;
 
 public interface DailyProductionReportDowntimeRepository extends JpaRepository<DailyProductionReportDowntime, Long> {
     List<DailyProductionReportDowntime> findByReportIdOrderByIdAsc(Long reportId);
+    List<DailyProductionReportDowntime> findByReportIdInOrderByIdAsc(List<Long> reportIds);
 
     void deleteByReportId(Long reportId);
 }

@@ -53,6 +53,13 @@ public class ProductionReportService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProductionReportService.class);
 
+    private record ReportLookups(
+            Map<Long, List<ProductionReportLotDto>> lots,
+            Map<Long, List<ProductionReportDowntimeDto>> downtimes,
+            Map<String, String> operatorNames,
+            Map<Long, BigDecimal> cycleTimes,
+            Map<String, Boolean> nonElectricMachines) {}
+
     private final DailyProductionReportRepository reportRepository;
     private final DailyProductionReportLotRepository reportLotRepository;
     private final DailyProductionReportDowntimeRepository reportDowntimeRepository;
@@ -392,6 +399,11 @@ public class ProductionReportService {
                         ProductProcess::getCycleTimeSeconds,
                         (first, second) -> first
                 ));
+        return resolveProcessCycleTime(processIds, cycleTimeById);
+    }
+
+    private BigDecimal resolveProcessCycleTime(List<Long> processIds, Map<Long, BigDecimal> cycleTimeById) {
+        if (processIds == null || processIds.isEmpty()) return null;
         BigDecimal total = processIds.stream()
                 .map(cycleTimeById::get)
                 .filter(value -> value != null && value.compareTo(BigDecimal.ZERO) > 0)
@@ -1511,16 +1523,51 @@ public class ProductionReportService {
     public List<ProductionReportResponse> getReports(LocalDate from, LocalDate to, String lineCode, String shiftName, String partNumber, String operatorName) {
         LocalDate effectiveFrom = from != null ? from : AppClock.today();
         LocalDate effectiveTo = to != null ? to : effectiveFrom;
-        List<DailyProductionReport> reports = reportRepository.findByReportDateBetweenOrderByReportDateDescCreatedAtDesc(effectiveFrom, effectiveTo);
+        List<DailyProductionReport> reports = reportRepository.findWithDetailsByReportDateBetweenOrderByReportDateDescCreatedAtDesc(effectiveFrom, effectiveTo);
+        Map<String, String> operatorNames = loadOperatorNames(reports);
         String operatorTerm = operatorName != null ? operatorName.trim().toLowerCase(Locale.ROOT) : "";
-        return reports.stream()
+        List<DailyProductionReport> filtered = reports.stream()
                 .filter(r -> lineCode == null || lineCode.isBlank() || (r.getLine() != null && lineCode.equals(r.getLine().getLineCode())))
                 .filter(r -> shiftName == null || shiftName.isBlank() || (r.getShift() != null && shiftName.equals(r.getShift().getShiftName())))
                 .filter(r -> partNumber == null || partNumber.isBlank() || (r.getProduct() != null && r.getProduct().getPartNumber().contains(partNumber)))
-                .filter(r -> operatorTerm.isBlank() || operatorMatches(r.getCreatedBy(), operatorTerm))
+                .filter(r -> operatorTerm.isBlank() || (r.getCreatedBy() != null
+                        && (r.getCreatedBy().toLowerCase(Locale.ROOT).contains(operatorTerm)
+                        || operatorNames.getOrDefault(r.getCreatedBy(), r.getCreatedBy()).toLowerCase(Locale.ROOT).contains(operatorTerm))))
                 .sorted(Comparator.comparing(DailyProductionReport::getCreatedAt).reversed())
-                .map(r -> toResponse(r, null))
                 .toList();
+        if (filtered.isEmpty()) return List.of();
+        ReportLookups lookups = loadReportLookups(filtered, operatorNames);
+        return filtered.stream().map(report -> toResponse(report, null, lookups)).toList();
+    }
+
+    private Map<String, String> loadOperatorNames(List<DailyProductionReport> reports) {
+        List<String> usernames = reports.stream().map(DailyProductionReport::getCreatedBy)
+                .filter(name -> name != null && !name.isBlank()).distinct().toList();
+        if (usernames.isEmpty()) return Map.of();
+        Map<String, String> names = new HashMap<>();
+        userRepository.findByUsernameIn(usernames).forEach(user -> names.put(user.getUsername(),
+                user.getFullName() != null && !user.getFullName().isBlank() ? user.getFullName() : user.getUsername()));
+        return names;
+    }
+
+    private ReportLookups loadReportLookups(List<DailyProductionReport> reports, Map<String, String> operatorNames) {
+        List<Long> ids = reports.stream().map(DailyProductionReport::getId).toList();
+        Map<Long, List<ProductionReportLotDto>> lots = reportLotRepository.findByReportIdInOrderByIdAsc(ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(lot -> lot.getReport().getId(),
+                        java.util.stream.Collectors.mapping(this::toLotDto, java.util.stream.Collectors.toList())));
+        Map<Long, List<ProductionReportDowntimeDto>> downtimes = reportDowntimeRepository.findByReportIdInOrderByIdAsc(ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(item -> item.getReport().getId(),
+                        java.util.stream.Collectors.mapping(this::toDowntimeDto, java.util.stream.Collectors.toList())));
+        List<Long> processIds = reports.stream().flatMap(report -> parseProcessIds(report.getProcessIds()).stream()).distinct().toList();
+        Map<Long, BigDecimal> cycleTimes = new HashMap<>();
+        if (!processIds.isEmpty()) {
+            productProcessRepository.findAllById(processIds).stream()
+                    .filter(process -> process.getCycleTimeSeconds() != null && process.getCycleTimeSeconds().signum() > 0)
+                    .forEach(process -> cycleTimes.put(process.getId(), process.getCycleTimeSeconds()));
+        }
+        Map<String, Boolean> machines = new HashMap<>();
+        reports.forEach(report -> machines.computeIfAbsent(report.getMachineCode(), formulaService::isNonElectricMachine));
+        return new ReportLookups(lots, downtimes, operatorNames, cycleTimes, machines);
     }
 
     @Transactional(readOnly = true)
@@ -1719,9 +1766,15 @@ public class ProductionReportService {
     }
 
     private ProductionReportResponse toResponse(DailyProductionReport report, ProductionCalculationResponse calculated) {
-        boolean nonElectric = formulaService.isNonElectricMachine(report.getMachineCode());
+        return toResponse(report, calculated, null);
+    }
+
+    private ProductionReportResponse toResponse(DailyProductionReport report, ProductionCalculationResponse calculated, ReportLookups lookups) {
+        boolean nonElectric = lookups == null ? formulaService.isNonElectricMachine(report.getMachineCode())
+                : Boolean.TRUE.equals(lookups.nonElectricMachines().get(report.getMachineCode()));
         BigDecimal oee = nonElectric ? formulaService.nonElectricOee(report.getPerformanceRate(), report.getQualityRate()) : report.getOee();
-        BigDecimal cycleTime = resolveProcessCycleTime(parseProcessIds(report.getProcessIds()));
+        BigDecimal cycleTime = lookups == null ? resolveProcessCycleTime(parseProcessIds(report.getProcessIds()))
+                : resolveProcessCycleTime(parseProcessIds(report.getProcessIds()), lookups.cycleTimes());
         if (cycleTime == null) {
             cycleTime = report.getProduct() != null ? report.getProduct().getCycleTimeSeconds() : null;
         }
@@ -1744,7 +1797,8 @@ public class ProductionReportService {
                 report.getExternalDefectQuantity(),
                 calculated != null ? calculated.company() : report.getCompany(),
                 report.getLotNo(),
-                operatorDisplayName(report.getCreatedBy()),
+                lookups == null ? operatorDisplayName(report.getCreatedBy())
+                        : report.getCreatedBy() == null ? null : lookups.operatorNames().getOrDefault(report.getCreatedBy(), report.getCreatedBy()),
                 report.getResponsibleLeader(),
                 normalizeEmploymentStatus(report.getEmploymentStatus()),
                 calculated != null ? calculated.downtimeReason() : report.getDowntimeReason(),
@@ -1764,8 +1818,8 @@ public class ProductionReportService {
                 report.getCreatedAt(),
                 report.getUpdatedAt(),
                 report.getCreatedBy(),
-                reportLots(report),
-                reportDowntimes(report),
+                lookups == null ? reportLots(report) : lookups.lots().getOrDefault(report.getId(), fallbackLotRows(report)),
+                lookups == null ? reportDowntimes(report) : lookups.downtimes().getOrDefault(report.getId(), fallbackDowntimeRows(report.getDowntimeReason(), report.getDowntimeMinutes())),
                 report.getConfirmedBy(),
                 report.getConfirmedAt()
         );
