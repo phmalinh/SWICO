@@ -190,7 +190,7 @@ const messages = {
       noResult: 'Chưa có kết quả OEE',
       results: 'Kết quả sau khi lưu',
       myReportsTitle: 'Báo cáo của tôi',
-      //filterOperator: 'Lọc nhân viên thao tác',
+      filterOperator: 'Lọc nhân viên thao tác',
       confirmation: {
         title: 'Xác nhận',
         status: 'Trạng thái xác nhận',
@@ -1222,7 +1222,7 @@ const messages = {
       noResult: '尚無 OEE 結果',
       results: '儲存後結果',
       myReportsTitle: '我的報表',
-     // filterOperator: '篩選操作員',
+      filterOperator: '篩選操作員',
       confirmation: {
         title: '負責幹部確認',
         status: '確認狀態',
