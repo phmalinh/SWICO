@@ -1684,8 +1684,13 @@ public class ProductionReportService {
                     return new LineDashboardResponse(entry.getKey(), oee, av, pr, qr, status(oee), true);
                 })
                 .toList();
-
-        BigDecimal avgOee = lineCards.isEmpty() ? BigDecimal.ZERO : average(lineCards.stream().map(LineDashboardResponse::oee).toList());
+                  //BigDecimal avgOee = lineCards.isEmpty() ? BigDecimal.ZERO : average(lineCards.stream().map(LineDashboardResponse::oee).toList());
+                BigDecimal avgOee = average(
+                lineCards.stream()
+                        .filter(LineDashboardResponse::hasProduction)
+                        .map(LineDashboardResponse::oee)
+                        .toList()
+                );
         long activeLines = lineCards.stream().filter(LineDashboardResponse::hasProduction).count();
         long warningCount = lineCards.stream().filter(LineDashboardResponse::hasProduction)
                 .map(LineDashboardResponse::oee)

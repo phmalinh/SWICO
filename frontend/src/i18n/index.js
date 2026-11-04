@@ -364,6 +364,7 @@ const messages = {
         stats: {
           avgOee: 'OEE trung bình',
           avgQuality: 'Chất lượng Q',
+          avgAvailability:'Tỷ lệ sử dụng A',
           activeLines: 'Chuyền hoạt động',
           warnings: 'Cảnh báo',
         },
@@ -1397,6 +1398,7 @@ const messages = {
         stats: {
           avgOee: '平均 OEE',
           avgQuality: '品質 Q',
+          avgAvailability: '稼動率 A',
           activeLines: '運作產線',
           warnings: '警示',
         },

@@ -55,7 +55,7 @@
     </el-radio-group>
     <el-alert v-if="dashboard && !selectedDashboard" :title="t('reports.dashboard.power.unavailable')" type="warning" :closable="false" show-icon class="mb-5" />
 
-    <div v-if="selectedDashboard" class="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div v-if="selectedDashboard" class="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
       <div v-for="stat in summaryStats" :key="stat.label" class="stat-card">
         <div class="flex items-center justify-between">
           <span class="text-xs font-black uppercase tracking-wider text-slate-500">{{ stat.label }}</span>
@@ -66,7 +66,7 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
       <article
         v-for="line in lineDetails"
         :key="line.code"
@@ -104,7 +104,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components'
 import VChart from 'vue-echarts'
-import { Activity, Gauge, TrendingUp, AlertTriangle } from 'lucide-vue-next'
+import { Activity, Gauge, TrendingUp, AlertTriangle, Factory } from 'lucide-vue-next'
 import PageHeader from '@/components/PageHeader.vue'
 import { masterApi, productionApi } from '@/services/api'
 import { useI18n } from '@/i18n'
@@ -136,6 +136,7 @@ const filters = ref({
 
 const summaryStats = computed(() => {
   const avgOee = selectedDashboard.value?.averageOee ?? 0
+  const avgAvailability = selectedDashboard.value?.averageAvailability ?? 0
   const avgQuality = selectedDashboard.value?.averageQuality ?? 0
   const activeLines = selectedDashboard.value?.activeLines ?? 0
   const totalLines = selectedDashboard.value?.lines?.length ?? 0
@@ -143,6 +144,7 @@ const summaryStats = computed(() => {
 
   return [
     { label: t('reports.dashboard.stats.avgOee'), value: `${(Number(avgOee) * 100).toFixed(2)}%`, sub: t('reports.dashboard.labels.wholeFactory'), icon: Gauge, iconColor: 'text-sky-500', valueColor: 'text-sky-600' },
+    { label: t('reports.dashboard.stats.avgAvailability'), value: `${(Number(avgAvailability) * 100).toFixed(2)}%`, sub: t('reports.dashboard.labels.wholeFactory'), icon: Factory, iconColor: 'text-sky-500', valueColor: 'text-sky-600' },
     { label: t('reports.dashboard.stats.activeLines'), value: `${activeLines}/${totalLines}`, sub: t('reports.dashboard.labels.production'), icon: Activity, iconColor: 'text-emerald-500', valueColor: 'text-emerald-600' },
     { label: t('reports.dashboard.stats.avgQuality'), value: `${(Number(avgQuality) * 100).toFixed(2)}%`, sub: t('reports.dashboard.labels.today'), icon: TrendingUp, iconColor: 'text-indigo-500', valueColor: 'text-indigo-600' },
     { label: t('reports.dashboard.stats.warnings'), value: String(warningCount), sub: t('reports.dashboard.labels.belowTarget'), icon: AlertTriangle, iconColor: 'text-rose-500', valueColor: 'text-rose-600' },

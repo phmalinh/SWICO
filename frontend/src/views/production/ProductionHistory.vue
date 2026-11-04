@@ -70,12 +70,12 @@
         <table class="history-excel-table">
           <thead>
             <tr>
+              <th v-if="isColVisible('confirmation')">{{ t('productionEntry.confirmation.title') }}</th>
               <th v-if="isColVisible('time')" class="reason-col2">{{ t('productionHistory.table.time') }}</th>
               <th v-if="isColVisible('line')">{{ t('productionHistory.table.line') }}</th>
               <th v-if="isColVisible('machine')">{{ t('productionHistory.table.machine') }}</th>
               <th v-if="isColVisible('operatorName')">{{ t('productionHistory.table.operatorName') }}</th>
               <th v-if="isColVisible('responsibleLeader')">{{ t('productionHistory.table.responsibleLeader') }}</th>
-              <th v-if="isColVisible('confirmation')">{{ t('productionEntry.confirmation.title') }}</th>
               <th v-if="isColVisible('partNumber')">{{ t('productionHistory.table.partNumber') }}</th>
               <th v-if="isColVisible('partName')">{{ t('productionHistory.table.partName') }}</th>
               <th v-if="isColVisible('processIds')">{{ t('productionHistory.table.processIds') }}</th>
@@ -103,12 +103,12 @@
             </tr>
             <template v-for="line in historyReportRows" :key="line.key">
               <tr>
+                <td v-if="isColVisible('confirmation') && line.showReport" :rowspan="line.reportRowspan" class="center-cell"><ReportConfirmationStatus :report="line.report" /></td>
                 <td v-if="isColVisible('time') && line.showReport" :rowspan="line.reportRowspan" class="center-cell">{{ formatTime(line.report.createdAt) }}</td>
                 <td v-if="isColVisible('line') && line.showReport" :rowspan="line.reportRowspan" class="center-cell">{{ line.report.lineCode }}</td>
                 <td v-if="isColVisible('machine') && line.showReport" :rowspan="line.reportRowspan" class="center-cell">{{ line.report.machineCode }}</td>
                 <td v-if="isColVisible('operatorName') && line.showReport" :rowspan="line.reportRowspan">{{ line.report.operatorName || line.report.createdBy || '-' }}</td>
                 <td v-if="isColVisible('responsibleLeader') && line.showReport" :rowspan="line.reportRowspan">{{ line.report.responsibleLeader || '-' }}</td>
-                <td v-if="isColVisible('confirmation') && line.showReport" :rowspan="line.reportRowspan" class="center-cell"><ReportConfirmationStatus :report="line.report" /></td>
                 <td v-if="isColVisible('partNumber') && line.showReport" :rowspan="line.reportRowspan">{{ line.report.partNumber }}</td>
                 <td v-if="isColVisible('partName') && line.showReport" :rowspan="line.reportRowspan" class="text-cell">{{ line.report.partName }}</td>
                 <td v-if="isColVisible('processIds') && line.showReport" :rowspan="line.reportRowspan" class="text-cell">{{ formatProcessIds(line.report.processIds) }}</td>
