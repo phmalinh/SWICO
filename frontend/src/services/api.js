@@ -2,10 +2,12 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8081
 const AUTH_PATH = (import.meta.env.VITE_AUTH_PATH || '/auth').replace(/\/+$/, '')
 const API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 30000)
 const IMPORT_TIMEOUT_MS = Number(import.meta.env.VITE_IMPORT_TIMEOUT_MS || 120000)
+const EXPORT_TIMEOUT_MS = Number(import.meta.env.VITE_EXPORT_TIMEOUT_MS || 180000)
 const IMPORT_MAX_FILE_SIZE_MB = Number(import.meta.env.VITE_IMPORT_MAX_FILE_SIZE_MB || 10)
 const IMPORT_MAX_FILE_SIZE_BYTES = IMPORT_MAX_FILE_SIZE_MB * 1024 * 1024
 const KEEP_PAGE_ON_ERROR = { handleAuthFailure: false }
 const IMPORT_REQUEST = { handleAuthFailure: false, timeoutMs: IMPORT_TIMEOUT_MS }
+const EXPORT_REQUEST = { responseType: 'blob', timeoutMs: EXPORT_TIMEOUT_MS }
 
 function normalizeToken(token) {
   if (!token) return null
@@ -45,7 +47,6 @@ function handleAuthFailure() {
 function isPublicRequest(path, method) {
   if (method === 'GET' && path.startsWith('/master-data/')) return true
   if (method === 'POST' && path === '/master-data/products/import-production-info') return true
-  if (method === 'POST' && path === '/production-reports/import') return true
   return false
 }
 
@@ -108,7 +109,7 @@ async function request(path, options = {}, config = {}) {
         throw new Error(text || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.')
       }
       if (response.status === 403) {
-        throw new Error('Không có quyền thực hiện thao tác này. Hãy đăng nhập bằng tài khoản manager01 hoặc admin.')
+        throw new Error(text || 'Bạn không có quyền thực hiện thao tác này.')
       }
       throw new Error(text || `Request failed with status ${response.status}`)
     }
@@ -128,6 +129,11 @@ async function request(path, options = {}, config = {}) {
     }
 
     return response.text()
+  } catch (error) {
+    if (error.name === 'AbortError' && config.responseType === 'blob') {
+      throw new Error('Xuất Excel vượt quá thời gian chờ. Vui lòng thử lại hoặc chọn khoảng ngày ngắn hơn.')
+    }
+    throw error
   } finally {
     window.clearTimeout(timeoutId)
   }
@@ -199,14 +205,16 @@ export const productionApi = {
   create: payload => request('/production-reports', { method: 'POST', body: JSON.stringify(payload) }, { handleAuthFailure: false }),
   update: (id, payload) => request(`/production-reports/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, { handleAuthFailure: false }),
   deleteReports: ids => request('/production-reports', { method: 'DELETE', body: JSON.stringify(ids) }),
+  confirmReport: id => request(`/production-reports/${id}/confirm`, { method: 'POST' }, KEEP_PAGE_ON_ERROR),
   today: params => request(`/production-reports/today${buildQuery(params)}`, {}, KEEP_PAGE_ON_ERROR),
   search: params => request(`/production-reports${buildQuery(params)}`, {}, KEEP_PAGE_ON_ERROR),
   dashboard: params => request(`/production-reports/dashboard${buildQuery(params)}`, {}, KEEP_PAGE_ON_ERROR),
   myReports: params => request(`/production-reports/mine${buildQuery(params)}`, {}, KEEP_PAGE_ON_ERROR),
 
   // Đã tối ưu hàm exportV9 dùng chung request()
-  exportV9: params => request(`/production-reports/export-v9${buildQuery(params)}`, {}, { responseType: 'blob' }),
-  exportPivot: payload => request('/production-reports/export-pivot', { method: 'POST', body: JSON.stringify(payload) }, { responseType: 'blob' }),
+  exportV9: params => request(`/production-reports/export-v9${buildQuery(params)}`, {}, EXPORT_REQUEST),
+  exportPivot: payload => request('/production-reports/export-pivot', { method: 'POST', body: JSON.stringify(payload) }, EXPORT_REQUEST),
+  exportPivotDetail: payload => request('/production-reports/export-pivot-detail', { method: 'POST', body: JSON.stringify(payload) }, EXPORT_REQUEST),
 
   // Đã tối ưu hàm importV9 dùng chung request()
   importV9: async file => {

@@ -113,6 +113,20 @@ public class DailyProductionReport {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "confirmed_by", length = 100)
+    private String confirmedBy;
+
+    @Column(name = "confirmed_at")
+    private LocalDateTime confirmedAt;
+
+    public String getConfirmedBy() { return confirmedBy; }
+
+    public void setConfirmedBy(String confirmedBy) { this.confirmedBy = confirmedBy; }
+
+    public LocalDateTime getConfirmedAt() { return confirmedAt; }
+
+    public void setConfirmedAt(LocalDateTime confirmedAt) { this.confirmedAt = confirmedAt; }
+
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {

@@ -58,6 +58,9 @@
         <el-table-column :label="t('reports.search.table.responsibleLeader')" width="160" align="center" show-overflow-tooltip>
           <template #default="{ row }">{{ row.responsibleLeader || '-' }}</template>
         </el-table-column>
+        <el-table-column :label="t('productionEntry.confirmation.title')" width="205" align="center">
+          <template #default="{ row }"><ReportConfirmationStatus :report="row" /></template>
+        </el-table-column>
         <el-table-column prop="partNumber" :label="t('reports.search.table.partNumber')" width="120" />
         <el-table-column prop="partName" :label="t('reports.search.table.partName')" min-width="150" show-overflow-tooltip />
         <el-table-column :label="t('reports.search.table.processIds')" min-width="130" show-overflow-tooltip>
@@ -120,6 +123,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
+import ReportConfirmationStatus from '@/components/ReportConfirmationStatus.vue'
 import { masterApi, productionApi } from '@/services/api'
 import { useI18n } from '@/i18n'
 

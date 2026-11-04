@@ -8,5 +8,6 @@ public record LineDashboardResponse(
         BigDecimal availabilityRate,
         BigDecimal performanceRate,
         BigDecimal qualityRate,
-        String status
+        String status,
+        boolean hasProduction
 ) {}

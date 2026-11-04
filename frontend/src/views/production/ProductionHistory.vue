@@ -75,6 +75,7 @@
               <th v-if="isColVisible('machine')">{{ t('productionHistory.table.machine') }}</th>
               <th v-if="isColVisible('operatorName')">{{ t('productionHistory.table.operatorName') }}</th>
               <th v-if="isColVisible('responsibleLeader')">{{ t('productionHistory.table.responsibleLeader') }}</th>
+              <th v-if="isColVisible('confirmation')">{{ t('productionEntry.confirmation.title') }}</th>
               <th v-if="isColVisible('partNumber')">{{ t('productionHistory.table.partNumber') }}</th>
               <th v-if="isColVisible('partName')">{{ t('productionHistory.table.partName') }}</th>
               <th v-if="isColVisible('processIds')">{{ t('productionHistory.table.processIds') }}</th>
@@ -107,6 +108,7 @@
                 <td v-if="isColVisible('machine') && line.showReport" :rowspan="line.reportRowspan" class="center-cell">{{ line.report.machineCode }}</td>
                 <td v-if="isColVisible('operatorName') && line.showReport" :rowspan="line.reportRowspan">{{ line.report.operatorName || line.report.createdBy || '-' }}</td>
                 <td v-if="isColVisible('responsibleLeader') && line.showReport" :rowspan="line.reportRowspan">{{ line.report.responsibleLeader || '-' }}</td>
+                <td v-if="isColVisible('confirmation') && line.showReport" :rowspan="line.reportRowspan" class="center-cell"><ReportConfirmationStatus :report="line.report" /></td>
                 <td v-if="isColVisible('partNumber') && line.showReport" :rowspan="line.reportRowspan">{{ line.report.partNumber }}</td>
                 <td v-if="isColVisible('partName') && line.showReport" :rowspan="line.reportRowspan" class="text-cell">{{ line.report.partName }}</td>
                 <td v-if="isColVisible('processIds') && line.showReport" :rowspan="line.reportRowspan" class="text-cell">{{ formatProcessIds(line.report.processIds) }}</td>
@@ -189,6 +191,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Operation } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
+import ReportConfirmationStatus from '@/components/ReportConfirmationStatus.vue'
 import { masterApi, productionApi } from '@/services/api'
 import { useI18n } from '@/i18n'
 
@@ -221,6 +224,7 @@ const columnVisibility = ref({
   machine: true,
   operatorName: true,
   responsibleLeader: true,
+  confirmation: true,
   partNumber: true,
   partName: true,
   processIds: true,
@@ -252,6 +256,7 @@ const columns = computed(() => [
   { key: 'machine', label: t('productionHistory.table.machine'), visible: columnVisibility.value.machine },
   { key: 'operatorName', label: t('productionHistory.table.operatorName'), visible: columnVisibility.value.operatorName },
   { key: 'responsibleLeader', label: t('productionHistory.table.responsibleLeader'), visible: columnVisibility.value.responsibleLeader },
+  { key: 'confirmation', label: t('productionEntry.confirmation.title'), visible: columnVisibility.value.confirmation },
   { key: 'partNumber', label: t('productionHistory.table.partNumber'), visible: columnVisibility.value.partNumber },
   { key: 'partName', label: t('productionHistory.table.partName'), visible: columnVisibility.value.partName },
   { key: 'processIds', label: t('productionHistory.table.processIds'), visible: columnVisibility.value.processIds },

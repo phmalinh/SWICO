@@ -1,0 +1,14 @@
+package com.swico.swico.dto;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+public record PowerDashboardResponse(
+        BigDecimal averageOee,
+        BigDecimal averageAvailability,
+        BigDecimal averagePerformance,
+        BigDecimal averageQuality,
+        Long activeLines,
+        Long warningCount,
+        List<LineDashboardResponse> lines
+) {}

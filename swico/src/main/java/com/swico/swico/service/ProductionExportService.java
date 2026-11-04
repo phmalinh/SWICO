@@ -6,6 +6,9 @@ import com.swico.swico.dto.ProductionReportDowntimeDto;
 import com.swico.swico.dto.ProductionReportLotDto;
 import com.swico.swico.dto.ProductionReportResponse;
 import com.swico.swico.dto.PivotExportRequest;
+import com.swico.swico.dto.PivotDetailExportRequest;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFColor;
 import com.swico.swico.entity.ProductProcess;
 import com.swico.swico.repository.ProductProcessRepository;
 import org.apache.poi.ss.usermodel.BorderStyle;
@@ -22,7 +25,6 @@ import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellReference;
-import org.apache.poi.ss.util.RegionUtil;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 
@@ -48,6 +50,81 @@ public class ProductionExportService {
     public ProductionExportService(ProductProcessRepository productProcessRepository, ProductionFormulaService formulaService) {
         this.productProcessRepository = productProcessRepository;
         this.formulaService = formulaService;
+    }
+
+    public byte[] exportPivotDetail(PivotDetailExportRequest request) {
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            writeDetailTable(workbook, request.sheetName(), request.headers(), request.rows().stream()
+                    .map(item -> java.util.Arrays.<Object>asList(item.partNumber(), item.processCode(), item.workDate(),
+                            item.inputQuantity(), item.goodQuantity(), item.internalDefectQuantity(), item.externalDefectQuantity()))
+                    .toList(), false);
+            if (request.employees() != null) {
+                var employees = request.employees();
+                writeDetailTable(workbook, employees.sheetName(), employees.headers(), employees.rows().stream()
+                        .map(item -> java.util.Arrays.<Object>asList(item.responsibleLeader(), item.operatorName(), item.workDate(),
+                                item.productionEfficiency(), item.availabilityRate(), item.performanceRate(), item.qualityRate(), item.oee()))
+                        .toList(), true);
+            }
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to generate detailed pivot Excel export", e);
+        }
+    }
+
+    private void writeDetailTable(Workbook workbook, String name, List<String> headers, List<List<Object>> rows, boolean rates) {
+        Sheet sheet = workbook.createSheet(name);
+        sheet.setDisplayGridlines(false);
+        CellStyle headerStyle = createHeaderStyle(workbook);
+        ((XSSFCellStyle) headerStyle).setFillForegroundColor(new XSSFColor(new byte[]{31, 78, 121}, null));
+        Row header = sheet.createRow(0);
+        header.setHeightInPoints(36);
+        int[] widths = rates ? new int[]{32, 32, 20, 26, 24, 24, 24, 22} : new int[]{20, 18, 20, 28, 24, 24, 26};
+        for (int col = 0; col < widths.length; col++) {
+            setValue(header.createCell(col), headers.get(col), headerStyle);
+            sheet.setColumnWidth(col, widths[col] * 256);
+        }
+        CellStyle[][] styles = new CellStyle[2][3];
+        for (int stripe = 0; stripe < 2; stripe++) {
+            for (int kind = 0; kind < 3; kind++) {
+                CellStyle style = workbook.createCellStyle();
+                style.setAlignment(kind == 2 ? HorizontalAlignment.RIGHT : rates && kind == 0 ? HorizontalAlignment.LEFT : HorizontalAlignment.CENTER);
+                style.setVerticalAlignment(VerticalAlignment.CENTER);
+                style.setWrapText(rates && kind == 0);
+                style.setBorderBottom(BorderStyle.THIN);
+                style.setBorderRight(BorderStyle.THIN);
+                style.setBottomBorderColor(IndexedColors.GREY_25_PERCENT.getIndex());
+                style.setRightBorderColor(IndexedColors.GREY_25_PERCENT.getIndex());
+                style.setDataFormat(workbook.createDataFormat().getFormat(kind == 0 ? "@" : kind == 1 ? "yyyy-mm-dd" : rates ? "0.00%" : "#,##0"));
+                if (stripe == 1) {
+                    ((XSSFCellStyle) style).setFillForegroundColor(new XSSFColor(new byte[]{(byte) 242, (byte) 245, (byte) 247}, null));
+                    style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+                }
+                styles[stripe][kind] = style;
+            }
+        }
+        int rowIndex = 1;
+        for (List<Object> values : rows) {
+            Row row = sheet.createRow(rowIndex);
+            row.setHeightInPoints(rates ? 30 : 20);
+            CellStyle[] rowStyles = styles[(rowIndex - 1) % 2];
+            for (int col = 0; col < values.size(); col++) {
+                Cell cell = row.createCell(col);
+                Object value = values.get(col);
+                if (value instanceof String text) cell.setCellValue(text);
+                else if (value instanceof LocalDate date) cell.setCellValue(date);
+                else if (value instanceof Number number) cell.setCellValue(number.doubleValue());
+                cell.setCellStyle(rowStyles[col < 2 ? 0 : col == 2 ? 1 : 2]);
+            }
+            rowIndex++;
+        }
+        sheet.createFreezePane(3, 1);
+        sheet.setAutoFilter(new CellRangeAddress(0, rowIndex - 1, 0, headers.size() - 1));
+        sheet.getPrintSetup().setLandscape(true);
+        sheet.getPrintSetup().setFitWidth((short) 1);
+        sheet.getPrintSetup().setFitHeight((short) 0);
+        sheet.setFitToPage(true);
+        sheet.setRepeatingRows(new CellRangeAddress(0, 0, -1, -1));
     }
 
     public byte[] exportPivot(PivotExportRequest request) {
@@ -146,6 +223,8 @@ public class ProductionExportService {
             CellStyle intStyle = createIntStyle(workbook);
             CellStyle dateStyle = createDateStyle(workbook);
             CellStyle timeStyle = createTimeStyle(workbook);
+            CellStyle confirmationTimeStyle = createTextStyle(workbook);
+            confirmationTimeStyle.setDataFormat(workbook.createDataFormat().getFormat("dd/mm/yyyy hh:mm:ss"));
 
             String[] headers = {
                     "\u8f38\u5165\u6642\u9593\nGiờ nhập",
@@ -155,7 +234,8 @@ public class ProductionExportService {
                     "\u505c\u6a5f\u539f\u56e0\nLý Do Dừng", "\u505c\u6a5f\u6642\u9593\nThời Gian", "\u6a19\u6e96\u5de5\u6642(\u5206)\nTG Ca", "\u6bcf\u65e5\u76ee\u6a19\nMục tiêu ngày", "\u5be6\u969b\u76ee\u6a19\nMục Tiêu", "\u6295\u5165\u6578\nSL Nhập",
                     "\u826f\u54c1\u6578\nSL Đạt", "\u4e0d\u826f\u6578\nSL Lỗi",
                     "\u4e0d\u826f\u6578\nSL Lỗi\n(\u5167\u88fd)", "\u4e0d\u826f\u6578\nSL Lỗi\n(\u5916\u88fd)", "Lotno",
-                    "\u8cac\u4efb\nTrách Nhiệm", "\u6263\u9ede\u6578\n% Trừ", "\u751f\u7522\u6548\u7387\nHiệu Suất", "\u6bcf\u65e5\u76ee\u6a19\u6548\u7387\nHiệu suất mục tiêu ngày", "\u7a3c\u52d5\u7387 A", "\u6027\u80fd\u7387 P", "\u826f\u54c1\u7387 Q", "OEE", "\u8a55\u50f9\nĐánh Giá", "\u7c3d\u540d"
+                    "\u8cac\u4efb\nTrách Nhiệm", "\u6263\u9ede\u6578\n% Trừ", "\u751f\u7522\u6548\u7387\nHiệu Suất", "\u6bcf\u65e5\u76ee\u6a19\u6548\u7387\nHiệu suất mục tiêu ngày", "\u7a3c\u52d5\u7387 A", "\u6027\u80fd\u7387 P", "\u826f\u54c1\u7387 Q", "OEE", "\u8a55\u50f9\nĐánh Giá",
+                    "確認狀態\nTrạng thái xác nhận", "確認時間\nThời điểm xác nhận"
             };
 
             Row header = sheet.createRow(0);
@@ -167,6 +247,8 @@ public class ProductionExportService {
             }
 
             int rowIndex = 1;
+            Map<Long, String> processNames = exportProcessNames(reports);
+            Map<String, Boolean> nonElectricMachines = new java.util.HashMap<>();
             for (ProductionReportResponse report : reports) {
                 List<ProductionReportDowntimeDto> downtimes = effectiveDowntimes(report);
                 List<ProductionReportLotDto> lots = effectiveLots(report);
@@ -191,7 +273,7 @@ public class ProductionExportService {
                 setValue(row.createCell(8), report.responsibleLeader(), textStyle);
                 setValue(row.createCell(9), report.partNumber(), textStyle);
                 setValue(row.createCell(10), report.partName(), textStyle);
-                setValue(row.createCell(11), formatProcesses(report.processIds()), wrappedTextStyle);
+                setValue(row.createCell(11), formatProcesses(report.processIds(), processNames), wrappedTextStyle);
                 setValue(row.createCell(12), report.cycleTimeSeconds(), decimalStyle);
                 setValue(row.createCell(13), report.totalOperatingMinutes(), intStyle);
                 setValue(row.createCell(14), report.downtimeMinutes(), intStyle);
@@ -204,7 +286,8 @@ public class ProductionExportService {
                 if (report.responsibility() == null
                         || report.deductionPercent() == null
                         || report.productionEfficiency() == null
-                        || report.availabilityRate() == null) {
+                        || (report.availabilityRate() == null
+                        && !nonElectricMachines.computeIfAbsent(report.machineCode(), formulaService::isNonElectricMachine))) {
                     fallback = calculateFallback(report);
                 }
                 setValue(row.createCell(26), firstNonNull(report.responsibility(), fallback != null ? fallback.responsibility() : null), percentStyle);
@@ -216,13 +299,14 @@ public class ProductionExportService {
                 setValue(row.createCell(32), report.qualityRate(), percentStyle);
                 setValue(row.createCell(33), report.oee(), percentStyle);
                 setValue(row.createCell(34), report.evaluationLabel(), textStyle);
-                setValue(row.createCell(35), "", textStyle);
+                setValue(row.createCell(35), report.confirmedAt() == null ? "Chưa xác nhận / 未確認" : "Đã xác nhận / 已確認", textStyle);
+                Cell confirmedAtCell = row.createCell(36);
+                if (report.confirmedAt() != null) confirmedAtCell.setCellValue(report.confirmedAt());
+                confirmedAtCell.setCellStyle(confirmationTimeStyle);
                 mergeReportRows(sheet, firstRowIndex, rowIndex - 1, headers.length);
             }
 
-            for (int i = 0; i < headers.length; i++) {
-                sheet.autoSizeColumn(i);
-            }
+            setReportColumnWidths(sheet);
 
             workbook.write(out);
             return out.toByteArray();
@@ -293,7 +377,8 @@ public class ProductionExportService {
     private void mergeLotRows(Sheet sheet, int firstRowIndex, int lastRowIndex) {
         for (int col = 20; col <= 25; col++) {
             CellRangeAddress region = new CellRangeAddress(firstRowIndex, lastRowIndex, col, col);
-            sheet.addMergedRegion(region);
+            // Export rows and columns are generated in disjoint blocks.
+            sheet.addMergedRegionUnsafe(region);
             applyBlackBorders(region, sheet);
         }
     }
@@ -333,20 +418,24 @@ public class ProductionExportService {
                 continue;
             }
             CellRangeAddress region = new CellRangeAddress(firstRowIndex, lastRowIndex, col, col);
-            sheet.addMergedRegion(region);
+            sheet.addMergedRegionUnsafe(region);
             applyBlackBorders(region, sheet);
         }
     }
 
     private void applyBlackBorders(CellRangeAddress region, Sheet sheet) {
-        RegionUtil.setBorderTop(BorderStyle.THIN, region, sheet);
-        RegionUtil.setBorderBottom(BorderStyle.THIN, region, sheet);
-        RegionUtil.setBorderLeft(BorderStyle.THIN, region, sheet);
-        RegionUtil.setBorderRight(BorderStyle.THIN, region, sheet);
-        RegionUtil.setTopBorderColor(IndexedColors.BLACK.getIndex(), region, sheet);
-        RegionUtil.setBottomBorderColor(IndexedColors.BLACK.getIndex(), region, sheet);
-        RegionUtil.setLeftBorderColor(IndexedColors.BLACK.getIndex(), region, sheet);
-        RegionUtil.setRightBorderColor(IndexedColors.BLACK.getIndex(), region, sheet);
+        CellStyle style = sheet.getRow(region.getFirstRow()).getCell(region.getFirstColumn()).getCellStyle();
+        for (int row = region.getFirstRow(); row <= region.getLastRow(); row++) {
+            sheet.getRow(row).getCell(region.getFirstColumn(), Row.MissingCellPolicy.CREATE_NULL_AS_BLANK).setCellStyle(style);
+        }
+    }
+
+    private void setReportColumnWidths(Sheet sheet) {
+        int[] widths = {12, 14, 10, 32, 16, 22, 28, 22, 28, 22, 40, 22, 14, 16, 16,
+                60, 16, 16, 18, 16, 16, 16, 16, 16, 16, 22, 18, 16, 18, 22, 16, 16, 16, 16, 28, 28, 26};
+        for (int col = 0; col < widths.length; col++) {
+            sheet.setColumnWidth(col, widths[col] * 256);
+        }
     }
 
     private String lotNoText(ProductionReportLotDto lot) {
@@ -403,17 +492,18 @@ public class ProductionExportService {
         return "TRAINEE".equals(value) ? "Học việc" : "Làm bình thường";
     }
 
-    private String formatProcesses(List<Long> processIds) {
+    private Map<Long, String> exportProcessNames(List<ProductionReportResponse> reports) {
+        List<Long> ids = reports.stream().filter(report -> report.processIds() != null)
+                .flatMap(report -> report.processIds().stream()).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        return productProcessRepository.findAllById(ids).stream()
+                .collect(java.util.stream.Collectors.toMap(ProductProcess::getId, this::exportProcessCode, (first, second) -> first));
+    }
+
+    private String formatProcesses(List<Long> processIds, Map<Long, String> processNameById) {
         if (processIds == null || processIds.isEmpty()) {
             return null;
         }
-        List<ProductProcess> processes = productProcessRepository.findAllById(processIds);
-        Map<Long, String> processNameById = processes.stream()
-                .collect(java.util.stream.Collectors.toMap(
-                        ProductProcess::getId,
-                        this::exportProcessCode,
-                        (existing, replacement) -> existing
-                ));
         return processIds.stream()
                 .map(processNameById::get)
                 .filter(value -> value != null && !value.isBlank())

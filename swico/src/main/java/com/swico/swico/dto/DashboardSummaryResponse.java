@@ -11,5 +11,7 @@ public record DashboardSummaryResponse(
         BigDecimal averageQuality,
         Long activeLines,
         Long warningCount,
-        List<LineDashboardResponse> lines
+        List<LineDashboardResponse> lines,
+        PowerDashboardResponse electric,
+        PowerDashboardResponse nonElectric
 ) {}
