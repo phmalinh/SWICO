@@ -1,5 +1,5 @@
 server:
-  port: ${PORT:8081}
+  port: ${PORT:8082}
 
 spring:
   jackson:
@@ -29,3 +29,6 @@ app:
   jwt:
     secret: ${JWT_SECRET:local-dev-secret-key-local-dev-secret-key}
     expiration-ms: 86400000
+mes:
+  bot:
+    api-key: ${MES_BOT_API_KEY:}

@@ -1,6 +1,6 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8081/api/v1'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8082/api/v1'
 const AUTH_PATH = (import.meta.env.VITE_AUTH_PATH || '/auth').replace(/\/+$/, '')
-const API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 30000)
+const API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 60000)
 const IMPORT_TIMEOUT_MS = Number(import.meta.env.VITE_IMPORT_TIMEOUT_MS || 120000)
 const EXPORT_TIMEOUT_MS = Number(import.meta.env.VITE_EXPORT_TIMEOUT_MS || 180000)
 const IMPORT_MAX_FILE_SIZE_MB = Number(import.meta.env.VITE_IMPORT_MAX_FILE_SIZE_MB || 10)

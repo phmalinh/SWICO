@@ -1591,14 +1591,34 @@ public class ProductionReportService {
                     : reportRepository.findByReportDateOrderByCreatedAtDesc(reportDate);
         }
 
-        return reports.stream()
-                .filter(r -> canAppearInMyReports(r, currentUser, createdBy))
-                .filter(r -> lineCode == null || lineCode.isBlank() || (r.getLine() != null && lineCode.equals(r.getLine().getLineCode())))
-                .filter(r -> shiftName == null || shiftName.isBlank() || (r.getShift() != null && shiftName.equals(r.getShift().getShiftName())))
-                .filter(r -> partNumber == null || partNumber.isBlank() || (r.getProduct() != null && r.getProduct().getPartNumber().contains(partNumber)))
-                .sorted(Comparator.comparing(DailyProductionReport::getCreatedAt).reversed())
-                .map(r -> toResponse(r, null))
-                .toList();
+        List<DailyProductionReport> filtered = reports.stream()
+        .filter(r -> canAppearInMyReports(r, currentUser, createdBy))
+        .filter(r -> lineCode == null || lineCode.isBlank()
+            || (r.getLine() != null
+            && lineCode.equals(r.getLine().getLineCode())))
+        .filter(r -> shiftName == null || shiftName.isBlank()
+            || (r.getShift() != null
+            && shiftName.equals(r.getShift().getShiftName())))
+        .filter(r -> partNumber == null || partNumber.isBlank()
+            || (r.getProduct() != null
+            && r.getProduct().getPartNumber().contains(partNumber)))
+        .sorted(Comparator.comparing(
+            DailyProductionReport::getCreatedAt).reversed())
+        .toList();
+
+    if (filtered.isEmpty()) {
+        return List.of();
+    }
+
+    Map<String, String> operatorNames =
+        loadOperatorNames(filtered);
+
+    ReportLookups lookups =
+        loadReportLookups(filtered, operatorNames);
+
+    return filtered.stream()
+        .map(r -> toResponse(r, null, lookups))
+        .toList();
     }
 
     @Transactional(readOnly = true)

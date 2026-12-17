@@ -23,6 +23,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
+import com.swico.swico.dto.ProductWithProcessesResponse;
+import com.swico.swico.dto.ProcessDto;
+
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class MasterDataService {
@@ -46,7 +51,33 @@ public class MasterDataService {
         this.productProcessRepository = productProcessRepository;
         this.userRepository = userRepository;
     }
-
+    @Transactional(readOnly = true)
+    public List<ProductWithProcessesResponse> getProductsWithProcesses() {
+        // lấy danh sách sản phẩm
+        List<Product> products = productRepository.findAll();
+        // lấy toàn bộ công đoạn và gom nhóm theo productId
+        Map<Long, List<ProcessDto>> processesByProduct =
+                productProcessRepository.findAllWithProduct()
+                        .stream()
+                        .map(this::toProcessDto)
+                        .collect(Collectors.groupingBy(
+                                ProcessDto::productId
+                        ));
+        // lhép sản phẩm với danh sách công đoạn
+        return products.stream()
+                .map(product -> new ProductWithProcessesResponse(
+                        product.getId(),
+                        product.getPartNumber(),
+                        product.getPartName(),
+                        product.getCustomer(),
+                        product.getCycleTimeSeconds(),
+                        processesByProduct.getOrDefault(
+                                product.getId(),
+                                List.of()
+                        )
+                ))
+                .toList();
+    }
     public List<MasterDataResponse> getProducts() {
         return productRepository.findAll().stream()
                 .map(p -> new MasterDataResponse(

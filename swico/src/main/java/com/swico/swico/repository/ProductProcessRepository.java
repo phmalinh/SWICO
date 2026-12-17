@@ -32,4 +32,12 @@ public interface ProductProcessRepository extends JpaRepository<ProductProcess, 
                or pp.machineCode like concat('%;', :machineCode, ';%')
             """)
     boolean existsByMachineCodeToken(@Param("machineCode") String machineCode);
+    //lấy toàn bộ công đoạn, thông tin sản phẩm liên kết với công đoạn
+    @Query("""
+                select pp
+                from ProductProcess pp
+                join fetch pp.product p
+                order by p.id, pp.sequence, pp.id
+                """)
+        List<ProductProcess> findAllWithProduct();
 }

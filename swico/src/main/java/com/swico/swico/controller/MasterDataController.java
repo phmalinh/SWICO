@@ -3,7 +3,7 @@ package com.swico.swico.controller;
 import com.swico.swico.dto.MasterDataResponse;
 import com.swico.swico.dto.LineMachineImportResponse;
 import com.swico.swico.dto.LineUpsertRequest;
-import com.swico.swico.dto.ProductionInfoImportResponse;
+//import com.swico.swico.dto.ProductionInfoImportResponse;
 import com.swico.swico.dto.ProductUpsertRequest;
 import com.swico.swico.dto.ShiftUpsertRequest;
 import com.swico.swico.dto.UserResponse;
@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import com.swico.swico.dto.ProductWithProcessesResponse;
 
 import java.util.List;
 
@@ -37,7 +38,10 @@ public class MasterDataController {
     public List<MasterDataResponse> products() {
         return masterDataService.getProducts();
     }
-
+    @GetMapping("/products-with-processes")
+    public List<ProductWithProcessesResponse> getProductsWithProcesses() {
+        return masterDataService.getProductsWithProcesses();
+    }
     @GetMapping("/lines")
     public List<MasterDataResponse> lines() {
         return masterDataService.getLines();

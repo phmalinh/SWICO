@@ -17,10 +17,10 @@ import java.util.List;
 public class MachineController {
 
     private final MachineService machineService;
-    private final MasterDataService masterDataService;
+    //private final MasterDataService masterDataService;
 
     public MachineController(MasterDataService masterDataService, MachineService machineService) {
-        this.masterDataService = masterDataService;
+    //    this.masterDataService = masterDataService;
         this.machineService = machineService;
     }
 

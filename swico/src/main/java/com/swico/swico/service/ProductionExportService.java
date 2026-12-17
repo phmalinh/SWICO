@@ -517,13 +517,13 @@ public class ProductionExportService {
         return process.getProcess();
     }
 
-    private int lotLineCount(ProductionReportResponse report) {
-        return Math.max(effectiveLots(report).size(), 1);
-    }
+    // private int lotLineCount(ProductionReportResponse report) {
+    //     return Math.max(effectiveLots(report).size(), 1);
+    // }
 
-    private int downtimeLineCount(ProductionReportResponse report) {
-        return Math.max(effectiveDowntimes(report).size(), 1);
-    }
+    // private int downtimeLineCount(ProductionReportResponse report) {
+    //     return Math.max(effectiveDowntimes(report).size(), 1);
+    // }
 
     private List<ProductionReportLotDto> effectiveLots(ProductionReportResponse report) {
         if (report.lots() != null && !report.lots().isEmpty()) {
@@ -540,41 +540,41 @@ public class ProductionExportService {
         ));
     }
 
-    private String formatLotInputQuantities(ProductionReportResponse report) {
-        return effectiveLots(report).stream()
-                .map(lot -> String.valueOf(safeNumber(lot.inputQuantity())))
-                .collect(java.util.stream.Collectors.joining("\n"));
-    }
+    // private String formatLotInputQuantities(ProductionReportResponse report) {
+    //     return effectiveLots(report).stream()
+    //             .map(lot -> String.valueOf(safeNumber(lot.inputQuantity())))
+    //             .collect(java.util.stream.Collectors.joining("\n"));
+    // }
 
-    private String formatLotGoodQuantities(ProductionReportResponse report) {
-        return effectiveLots(report).stream()
-                .map(lot -> String.valueOf(safeNumber(lot.goodQuantity())))
-                .collect(java.util.stream.Collectors.joining("\n"));
-    }
+    // private String formatLotGoodQuantities(ProductionReportResponse report) {
+    //     return effectiveLots(report).stream()
+    //             .map(lot -> String.valueOf(safeNumber(lot.goodQuantity())))
+    //             .collect(java.util.stream.Collectors.joining("\n"));
+    // }
 
-    private String formatLotDefects(ProductionReportResponse report) {
-        return effectiveLots(report).stream()
-                .map(lot -> String.valueOf(lotDefectQuantity(lot)))
-                .collect(java.util.stream.Collectors.joining("\n"));
-    }
+    // private String formatLotDefects(ProductionReportResponse report) {
+    //     return effectiveLots(report).stream()
+    //             .map(lot -> String.valueOf(lotDefectQuantity(lot)))
+    //             .collect(java.util.stream.Collectors.joining("\n"));
+    // }
 
-    private String formatLotInternalDefects(ProductionReportResponse report) {
-        return effectiveLots(report).stream()
-                .map(lot -> String.valueOf(safeNumber(lot.internalDefectQuantity())))
-                .collect(java.util.stream.Collectors.joining("\n"));
-    }
+    // private String formatLotInternalDefects(ProductionReportResponse report) {
+    //     return effectiveLots(report).stream()
+    //             .map(lot -> String.valueOf(safeNumber(lot.internalDefectQuantity())))
+    //             .collect(java.util.stream.Collectors.joining("\n"));
+    // }
 
-    private String formatLotExternalDefects(ProductionReportResponse report) {
-        return effectiveLots(report).stream()
-                .map(lot -> String.valueOf(safeNumber(lot.externalDefectQuantity())))
-                .collect(java.util.stream.Collectors.joining("\n"));
-    }
+    // private String formatLotExternalDefects(ProductionReportResponse report) {
+    //     return effectiveLots(report).stream()
+    //             .map(lot -> String.valueOf(safeNumber(lot.externalDefectQuantity())))
+    //             .collect(java.util.stream.Collectors.joining("\n"));
+    // }
 
-    private String formatLotNos(ProductionReportResponse report) {
-        return effectiveLots(report).stream()
-                .map(lot -> lot.lotNo() == null || lot.lotNo().isBlank() ? "-" : lot.lotNo())
-                .collect(java.util.stream.Collectors.joining("\n"));
-    }
+    // private String formatLotNos(ProductionReportResponse report) {
+    //     return effectiveLots(report).stream()
+    //             .map(lot -> lot.lotNo() == null || lot.lotNo().isBlank() ? "-" : lot.lotNo())
+    //             .collect(java.util.stream.Collectors.joining("\n"));
+    // }
 
     private int lotDefectQuantity(ProductionReportLotDto lot) {
         if (lot.defectQuantity() != null) {
@@ -613,25 +613,25 @@ public class ProductionExportService {
                 .toList();
     }
 
-    private String formatDowntimeReasons(ProductionReportResponse report) {
-        List<ProductionReportDowntimeDto> downtimes = effectiveDowntimes(report);
-        if (downtimes.isEmpty()) {
-            return report.downtimeReason();
-        }
-        return downtimes.stream()
-                .map(item -> item.reason() == null || item.reason().isBlank() ? "-" : item.reason())
-                .collect(java.util.stream.Collectors.joining("\n"));
-    }
+    // private String formatDowntimeReasons(ProductionReportResponse report) {
+    //     List<ProductionReportDowntimeDto> downtimes = effectiveDowntimes(report);
+    //     if (downtimes.isEmpty()) {
+    //         return report.downtimeReason();
+    //     }
+    //     return downtimes.stream()
+    //             .map(item -> item.reason() == null || item.reason().isBlank() ? "-" : item.reason())
+    //             .collect(java.util.stream.Collectors.joining("\n"));
+    // }
 
-    private String formatDowntimeMinutes(ProductionReportResponse report) {
-        List<ProductionReportDowntimeDto> downtimes = effectiveDowntimes(report);
-        if (downtimes.isEmpty()) {
-            return null;
-        }
-        return downtimes.stream()
-                .map(item -> item.minutes() != null && item.minutes() > 0 ? String.valueOf(item.minutes()) : "-")
-                .collect(java.util.stream.Collectors.joining("\n"));
-    }
+    // private String formatDowntimeMinutes(ProductionReportResponse report) {
+    //     List<ProductionReportDowntimeDto> downtimes = effectiveDowntimes(report);
+    //     if (downtimes.isEmpty()) {
+    //         return null;
+    //     }
+    //     return downtimes.stream()
+    //             .map(item -> item.minutes() != null && item.minutes() > 0 ? String.valueOf(item.minutes()) : "-")
+    //             .collect(java.util.stream.Collectors.joining("\n"));
+    // }
 
     private List<String> splitTextValues(String text) {
         if (text == null || text.isBlank()) {
